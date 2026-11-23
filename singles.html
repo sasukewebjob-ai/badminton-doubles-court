@@ -910,6 +910,12 @@ async function scoreRequest(method, body) {
   }
 }
 // --- 作成前：その日の大会と大会ペア（練習日ごとに1回読む） ---
+// スプシの大会ペアを使うか。2026-11-23 ユーザー要望で一旦止めた（戻すときは true にする）。
+// 止めている間はスプシから大会ペアを読まず、大会の欄も出さない。ペアはタップした順に2人ずつ。
+// スプシの成績は名前と日付で数えるので、大会ペアの2人を続けて選べば今までどおり入る。
+// テストは window.SHEET_TOURS=true で、使うときの動きを確かめる
+const SHEET_TOURS=false;
+const sheetToursOn = () => SHEET_TOURS || window.SHEET_TOURS===true;
 const tourCache={};
 let scoringTouched=false;
 function setupTours() { const t=own(tourCache,freshPracticeDate()); return t && t.status==='ok' ? t.list : []; }
@@ -918,7 +924,7 @@ function setupTours() { const t=own(tourCache,freshPracticeDate()); return t && 
 const waitingTours = () => $('mode').value==='pairs' && rosterPicks.length>0 && !!scoreApi() && (own(tourCache,freshPracticeDate()) || {}).status==='loading';
 async function loadTournaments(force) {
   const date=freshPracticeDate(), cached=own(tourCache,date);
-  if (!scoreApi() || viewerMode || $('mode').value!=='pairs' || !validPracticeDate(date)) return;
+  if (!sheetToursOn() || !scoreApi() || viewerMode || $('mode').value!=='pairs' || !validPracticeDate(date)) return;
   if (cached && (cached.status==='loading' || (cached.status==='ok' && !force))) return;
   tourCache[date]={status:'loading',list:[]}; renderRoster();
   try {
