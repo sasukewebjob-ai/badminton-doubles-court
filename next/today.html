@@ -166,6 +166,11 @@ function scoreApi() {
   if (typeof window.SCORE_API_URL === 'string') return window.SCORE_API_URL;
   return location.hostname === 'sasukewebjob-ai.github.io' ? SCORE_API : '';
 }
+// スプシの大会ペアを使うか。2026-11-23 ユーザー要望で一旦止めた（戻すときは true にする）。
+// 止めている間は大会ペアを読まず、前に読んで端末に残っている大会ペアも使わない。「大会ペア」ボタンと大会ペアの行も出さない。
+// 全部のペアが練習用ペアになる。テストは window.SHEET_TOURS=true で、使うときの動きを確かめる
+const SHEET_TOURS = false;
+const sheetToursOn = () => SHEET_TOURS || window.SHEET_TOURS === true;
 const MAX_DOUBLES = 26;   // ダブルス版（index.html）の参加人数の上限
 const MAX_GUEST_NAME = 10;
 
@@ -342,7 +347,7 @@ function cleanTours(list) {
       pairs: t.pairs.filter(p => p && Array.isArray(p.names) && p.names.length === 2 && p.names.every(x => typeof x === 'string' && x)).map(p => ({ names: p.names.slice(0, 2) })) }))
     .sort((a, b) => a.date.localeCompare(b.date));
 }
-const tourList = () => st.tours && st.tours.date === st.date ? st.tours.list : [];
+const tourList = () => sheetToursOn() && st.tours && st.tours.date === st.date ? st.tours.list : [];
 // 名簿・ゲストの名前に直した大会ペア（スプシの書き方の違いは同じ人とみなす。相方が2人いるときは大会日の早い方）
 function tourPairs() {
   const byCanon = {}; people().forEach(p => { byCanon[canon(p.n)] = p.n; });
@@ -374,7 +379,7 @@ async function fetchTours(url, date) {
 }
 async function loadTours(force) {
   const url = scoreApi(), date = st.date;
-  if (!url) { tour = { status: 'off' }; return; }
+  if (!url || !sheetToursOn()) { tour = { status: 'off' }; return; }
   if (tour.status === 'loading' || (tour.status === 'ok' && tour.date === date && !force)) return;
   tour = { status: 'loading' }; render();
   try {
@@ -624,11 +629,11 @@ function viewCourt() {
   return [h('h2', null, 'コート割'), modeSeg(),
     h('div', { class: 'seg', role: 'group', 'aria-label': 'コートの分け方' }, LAYOUT_TYPES.map(t => segBtn('ltype', t.key, t.label, cur.type === t.key))),
     type.variants.length > 1 ? h('div', { class: 'vrow' }, h('span', null, type.prompt), h('div', { class: 'seg sm', role: 'group', 'aria-label': type.prompt }, type.variants.map(v => segBtn('layout', v.id, v.label, st.layout === v.id)))) : null,
-    h('div', { class: 'quick' }, B('btn line', 'auto', splitPlan().label), B('act', 'tour', '大会ペア'), B('act', 'pairrest', '残りをペアに'), B('act', 'clear', '空にする')),
+    h('div', { class: 'quick' }, B('btn line', 'auto', splitPlan().label), sheetToursOn() ? B('act', 'tour', '大会ペア') : null, B('act', 'pairrest', '残りをペアに'), B('act', 'clear', '空にする')),
     tourLine(),
     h('h3', { class: 'grp' }, 'まだ入っていない人 ', h('b', null, pool.length), '人'),
     pool.length ? h('div', { class: 'chips', id: 'pool' }, pool.map(p => chip(p.n, ''))) : h('p', { class: 'lead' }, present().length ? '全員コートに入りました。' : '参加する人がいません。'),
-    h('p', { class: 'how' }, '名前をタップすると、下に「◯へ」「2人を入れ替える」が出ます。大会ペアは2人一緒に、練習用ペアは1人ずつ選べます。'),
+    h('p', { class: 'how' }, '名前をタップすると、下に「◯へ」「2人を入れ替える」が出ます。' + (sheetToursOn() ? '大会ペアは2人一緒に、練習用ペアは1人ずつ選べます。' : '')),
     h('div', { class: 'courts' }, gs.map(court)),
     st.built && st.built.t === 'split' ? h('p', { class: 'note' }, '作った対戦表は、ここを変えても変わりません。変えたら、もう一度「対戦表を作る」を押します。') : null];
 }
