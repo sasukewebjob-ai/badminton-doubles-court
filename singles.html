@@ -68,16 +68,9 @@ summary { cursor: pointer; font-weight: bold; padding: 6px 0; }
 .image-preview .preview-label { font-weight: bold; margin: 4px 0; }
 .image-preview .preview-guide { margin: 8px 0; padding: 8px 10px; border: 1.5px solid #7fb6e0; border-radius: 8px; background: #e8f4fd; color: #1a5276; font-size: .87rem; line-height: 1.6; }
 .image-preview .photo-button { width: 100%; margin: 4px 0 8px; font-weight: bold; color: white; background: linear-gradient(135deg,#2381b7,#2e9bd6); }
-/* 大会練習の点数（2026-10-24追加） */
-.tour-box { margin: 0 0 10px; padding: 10px 12px; border: 1.5px solid #f3d27a; border-radius: 8px; background: #fff8e1; font-size: .87rem; line-height: 1.6; }
-.tour-box strong { display: block; }
-.tour-box ul { display: flex; flex-wrap: wrap; gap: 0 14px; margin: 2px 0 6px; padding: 0; list-style: none; }
-.tour-box li { white-space: nowrap; }
-.tour-box li.formed { color: #1e7a45; font-weight: bold; }
-.tour-box button { padding: 6px 10px; font-size: .85rem; margin-left: 6px; }
+/* 練習の点数（2026-10-24追加） */
 .check-row { display: flex; align-items: flex-start; gap: 8px; margin: 10px 0 0; font-size: .9rem; line-height: 1.5; }
 .check-row input { flex: 0 0 auto; width: 20px; height: 20px; margin: 0; accent-color: #218c50; }
-.pair-preview .kind { color: #536875; font-size: .82rem; }
 .score-bar { margin-top: 12px; padding: 10px 12px; border-radius: 8px; background: #eef8f1; font-size: .87rem; line-height: 1.6; }
 .score-bar .check-row { margin: 0 0 4px; }
 .score-bar .bar-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
@@ -107,12 +100,11 @@ summary { cursor: pointer; font-weight: bold; padding: 6px 0; }
   <div class="row"><label for="mode">種目</label><select id="mode"><option value="singles">シングルス</option><option value="pairs">固定ペア番号</option></select></div>
   <div class="row"><label for="courtCount">コート数</label><select id="courtCount"><option value="1">1コート</option><option value="2">2コート</option><option value="3">3コート</option><option value="4" selected>4コート</option></select></div>
   <div class="roster-box">
-    <div class="tour-box" id="tourBox" role="status" hidden></div>
     <div class="roster-head"><strong>参加メンバー（名簿から・任意）</strong><button type="button" id="rosterClear">全解除</button></div>
     <div class="roster-chips" id="rosterChips"></div>
     <p class="muted" id="rosterInfo"></p>
     <ol class="pair-preview" id="pairPreview" hidden></ol>
-    <label class="check-row" id="scoringRow" hidden><input type="checkbox" id="scoring"><span>点数を記録する（各試合に点数欄を出し、スプシに練習日ごとの記録を残します。大会の練習期間は大会ペアの勝率も集計します）</span></label>
+    <label class="check-row" id="scoringRow" hidden><input type="checkbox" id="scoring"><span>点数を記録する（各試合に点数欄を出し、スプシに練習日ごとの記録を残します）</span></label>
   </div>
   <div class="row" id="playerCountRow"><label for="playerCount" id="countLabel">参加人数</label><select id="playerCount"></select></div>
   <div class="row"><label for="roundCount">節数</label><select id="roundCount"><option>10</option><option>15</option><option>20</option><option>25</option><option>30</option></select></div>
@@ -204,8 +196,8 @@ const touchedToday = () => practiceDateTouched === todayPracticeDate();
 let keptPracticeDate = null;
 function changePracticeDate() {
   practiceDateTouched = todayPracticeDate();
-  // その日の大会（練習期間）で大会ペアと「点数を記録する」の初期値が変わる
-  scoringTouched = false; renderRoster(); loadTournaments();
+  // 練習日を変えたら「点数を記録する」は最初の状態（オン）に戻す
+  scoringTouched = false; renderRoster();
   const value = $('practiceDate').value;
   if (viewerMode || !session || (value && !validPracticeDate(value))) return;
   // 同じ日付で change が来ても（端末によっては欄を離れたときにも来る）スプシに送り直さない
@@ -832,8 +824,9 @@ function persist() {
   try { localStorage.setItem(STORAGE_KEY,JSON.stringify(session)); }
   catch { notify('対戦表は作成できましたが、このブラウザでは保存できません。画像または共有リンクを保存してください。'); }
 }
-// ===== 大会練習の点数（スプシ＋GAS。2026-10-24追加） =====
-// 固定ペア＋名簿のときだけ。練習日が大会の練習期間なら大会ペアを自動で組み、各試合の点数をスプシに送る。
+// ===== 練習の点数（スプシ＋GAS。2026-10-24追加） =====
+// 固定ペア＋名簿のときだけ。各試合の点数をスプシに送る（練習日シート・日別タブ・通算シート）。
+// スプシの大会ペアを読んで自動でペアにする処理は、運用をやめたので 2026-12-03 に消した（11/23 から止めていた）。
 // 成績・勝率はスプシだけで見る（集計は gas/main.js）。「点数を記録する」がオフの表は何も送らない。
 // 表ID（scoreId）は共有リンクに入れて誰でも点数を入れられるようにし、作り直しの鍵（hostKey）は作った端末にだけ置く
 const SCORE_API = 'https://script.google.com/macros/s/AKfycbwwYPljkI-6oMhpUZkCY3oohtZFEM6uxlMrtZUEAoq3AJS0zq3e0Nj31ZyMQshIsKM2Zw/exec';
@@ -855,7 +848,6 @@ function scoreApi() {
 }
 // スプシの名前と名簿の名前を同じ人とみなす比べ方（gas/core.js の canonicalName と同じ）
 const canonName = s => String(s).normalize('NFKC').replace(/\s+/g,'').replace(/[髙﨑]/g,c=>({'髙':'高','﨑':'崎'})[c]);
-const shortDate = v => validPracticeDate(v) ? `${Number(v.slice(5,7))}/${Number(v.slice(8,10))}` : '';
 function randomId(prefix) {
   const bytes=new Uint8Array(16); crypto.getRandomValues(bytes);
   return prefix+btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
@@ -907,53 +899,8 @@ async function scoreRequest(method, body) {
     await new Promise(done=>setTimeout(done,1500));
   }
 }
-// --- 作成前：その日の大会と大会ペア（練習日ごとに1回読む） ---
-// スプシの大会ペアを使うか。2026-11-23 ユーザー要望で一旦止めた（戻すときは true にする）。
-// 止めている間はスプシから大会ペアを読まず、大会の欄も出さない。ペアはタップした順に2人ずつ。
-// スプシの成績は名前と日付で数えるので、大会ペアの2人を続けて選べば今までどおり入る。
-// テストは window.SHEET_TOURS=true で、使うときの動きを確かめる
-const SHEET_TOURS=false;
-const sheetToursOn = () => SHEET_TOURS || window.SHEET_TOURS===true;
-const tourCache={};
+// 「点数を記録する」を手で切り替えたか（触っていなければ最初からオン）
 let scoringTouched=false;
-function setupTours() { const t=own(tourCache,freshPracticeDate()); return t && t.status==='ok' ? t.list : []; }
-// 名簿から固定ペアを選んでいて大会ペアを読み込み中なら、作成を待つ（待たずに作るとタップ順のペア・記録オフの表になる）。
-// 読み込めなかったときは待たない（大会ペアなしで作れる）
-const waitingTours = () => $('mode').value==='pairs' && rosterPicks.length>0 && !!scoreApi() && (own(tourCache,freshPracticeDate()) || {}).status==='loading';
-async function loadTournaments(force) {
-  const date=freshPracticeDate(), cached=own(tourCache,date);
-  if (!sheetToursOn() || !scoreApi() || viewerMode || $('mode').value!=='pairs' || !validPracticeDate(date)) return;
-  if (cached && (cached.status==='loading' || (cached.status==='ok' && !force))) return;
-  tourCache[date]={status:'loading',list:[]}; renderRoster();
-  try {
-    const r=await scoreRequest('GET',{action:'tournaments',date});
-    const list=(Array.isArray(r.tournaments) ? r.tournaments : []).filter(t=>t && typeof t.name==='string' && Array.isArray(t.pairs))
-      .map(t=>({...t,pairs:t.pairs.filter(p=>p && Array.isArray(p.names) && p.names.length===2 && p.names.every(x=>typeof x==='string' && x))}))
-      .sort((a,b)=>String(a.date).localeCompare(String(b.date)));
-    tourCache[date]={status:'ok',list};
-  } catch { tourCache[date]={status:'error',list:[]}; }
-  renderRoster();
-}
-function renderTourBox(slots) {
-  const box=$('tourBox'), t=own(tourCache,freshPracticeDate());
-  box.hidden=!(scoreApi() && $('mode').value==='pairs' && t && (t.status!=='ok' || t.list.length));
-  if (box.hidden) return;
-  if (t.status==='loading') { box.replaceChildren('大会ペアを確認しています…'); return; }
-  if (t.status==='error') { box.replaceChildren('大会ペアを読み込めませんでした（通信できません）。',button('もう一度読み込む',()=>loadTournaments(true))); return; }
-  const pairId=(tour,names)=>tour+'|'+names.map(canonName).sort().join('・');
-  const formed=new Set(slots.filter(s=>s.tournament).map(s=>pairId(s.tournament,s.names)));
-  box.replaceChildren(...t.list.flatMap(tour=>{
-    const head=document.createElement('strong'); head.textContent=`🏆 ${tour.name}の練習期間（${shortDate(tour.start)}〜${shortDate(tour.end)}）`;
-    const list=document.createElement('ul');
-    if (!tour.pairs.length) list.append('大会ペアはまだ登録されていません。');
-    tour.pairs.forEach(p=>{
-      const li=document.createElement('li'), done=formed.has(pairId(tour.name,p.names));
-      li.textContent=`${p.category ? p.category+' ' : ''}${p.names.join('・')}${done ? ' ✓' : ''}`; if (done) li.className='formed';
-      list.append(li);
-    });
-    return [head,list];
-  }),'大会ペアは2人とも選ぶと自動でペアになります（✓）。');
-}
 // --- 作成後：点数の登録・読み込み・入力 ---
 let scoreState={id:null};
 let scoreDrafts={}, scoreErrors={}, scoreEditing=new Set(), scoreSaving=new Set(), scoreSlow=new Set();
@@ -1255,31 +1202,22 @@ async function saveScore(k) {
   if (now) paintScoreRow(now,true);
   paintScoreBar(); paintScores();
 }
-// --- 名簿から選ぶ（シングルス: 番号は作成時にランダム／固定ペア: 大会ペアは自動、残りはタップした順に2人ずつ） ---
+// --- 名簿から選ぶ（シングルス: 番号は作成時にランダム／固定ペア: タップした順に2人ずつ） ---
 const maxPicks = mode => mode === 'pairs' ? 24 : 12;
-// 固定ペアの組み方：選んだ順に見て、大会ペアは2人そろった時点でペアにし、残りはタップした順に2人ずつ（臨時ペア）。
-// 練習期間が重なる大会で相方が2人いるときは大会日の早い方。大会の情報がなければ従来どおりタップ順だけ
-function planPairs(picks, tours) {
-  const slots=[], used=new Set(), reserved=new Map(); let open=null;
-  // タップ順で番号を付ける前に、大会の優先順でペアを確保する。
-  for (const t of tours) for (const p of t.pairs) {
-    const names=p.names.map(n=>picks.find(x=>!reserved.has(x) && canonName(x)===canonName(n)));
-    if (names.some(n=>!n) || names[0]===names[1]) continue;
-    const hit={names,tournament:t.name,category:p.category};
-    names.forEach(n=>reserved.set(n,hit));
-  }
+// 固定ペアの組み方：選んだ順に2人ずつ。同じ人が2回あっても1回と数える
+// （2026-12-03 に大会ペアを先に組む処理を消した。大会ペアの2人は続けて選べばペアになる）
+function planPairs(picks) {
+  const slots=[], used=new Set(); let open=null;
   for (const nm of picks) {
     if (used.has(nm)) continue;
-    const hit=reserved.get(nm);
-    if (hit) { hit.names.forEach(x=>used.add(x)); slots.push(hit); continue; }
     used.add(nm);
     if (open) { open.names.push(nm); open=null; } else { open={names:[nm]}; slots.push(open); }
   }
   return slots;
 }
 function renderRoster() {
-  const mode=$('mode').value, pairs=mode==='pairs', tours=pairs ? setupTours() : [];
-  const slots=pairs ? planPairs(rosterPicks,tours) : [];
+  const mode=$('mode').value, pairs=mode==='pairs';
+  const slots=pairs ? planPairs(rosterPicks) : [];
   $('rosterChips').replaceChildren(...ROSTER.map(nm => {
     const b=document.createElement('button'); b.type='button'; b.dataset.name=nm;
     if (genderClass(nm)) b.classList.add(genderClass(nm));
@@ -1291,7 +1229,7 @@ function renderRoster() {
   const n=rosterPicks.length, waiting=slots.some(s=>s.names.length<2);
   $('playerCountRow').hidden=n>0;
   $('rosterInfo').textContent=!n ? '未選択（番号のみで作成します）'
-    : pairs ? `選択中: ${n}人${waiting ? `（あと1人でペアになります）` : `＝${slots.length}ペア`}。${tours.length ? '大会ペアは2人そろうと自動でペアになります。ほかの人は' : ''}タップした順に2人ずつペアになり、その順にペア番号が付きます。`
+    : pairs ? `選択中: ${n}人${waiting ? `（あと1人でペアになります）` : `＝${slots.length}ペア`}。タップした順に2人ずつペアになり、その順にペア番号が付きます。`
     : `選択中: ${n}人。番号は作成時にランダムで決まります。`;
   const list=$('pairPreview');
   list.hidden=!(pairs && n);
@@ -1299,16 +1237,10 @@ function renderRoster() {
     const li=document.createElement('li');
     li.textContent=`${i+1}番ペア：${s.names[0]}・${s.names[1] || '（あと1人）'}`;
     if (s.names.length<2) li.className='pending';
-    else if (tours.length) {
-      const kind=document.createElement('span'); kind.className='kind';
-      kind.textContent=s.tournament ? `（🏆 ${tours.length>1 ? s.tournament+' ' : ''}${s.category || '大会ペア'}）` : '（臨時）';
-      li.append(' ',kind);
-    }
     return li;
   }));
-  renderTourBox(slots);
   $('scoringRow').hidden=!(scoreApi() && pairs && n);
-  // 練習日ごとの記録をスプシに残すため、大会の練習期間でなくても最初からオン（2026-10-25 ユーザー要望：体育館のノートの代わり）
+  // 練習日ごとの記録をスプシに残すため、最初からオン（2026-10-25 ユーザー要望：体育館のノートの代わり）
   if (!scoringTouched) $('scoring').checked=true;
   updateInfo();
 }
@@ -1323,7 +1255,7 @@ function toggleRosterPick(nm) {
 function rosterCount(mode) {
   if (!rosterPicks.length) return undefined;
   if (mode!=='pairs') return rosterPicks.length;
-  const slots=planPairs(rosterPicks,setupTours());
+  const slots=planPairs(rosterPicks);
   return slots.some(s=>s.names.length<2) ? null : slots.length;
 }
 function updateInfo() {
@@ -1336,19 +1268,17 @@ function updateInfo() {
     : n<2 ? ' 名簿から2番号以上になるように選んでください。'
     : n>12 ? ` シングルスは12人までです（${n}人選択中）。`
     : n<courts*2 ? ' 選んだコート数では人数・ペア数が不足しています。' : ` 毎節${courts*2}${unit(mode)}が対戦し、${n-courts*2}${unit(mode)}が休みます。`);
-  if (waitingTours()) $('infoBox').textContent+=' 大会ペアを確認しています。少しお待ちください。';
-  $('generateBtn').disabled=n===null || n<2 || n>12 || n<courts*2 || waitingTours();
+  $('generateBtn').disabled=n===null || n<2 || n>12 || n<courts*2;
 }
 function inputConfig() {
   const mode=$('mode').value, fromRoster=rosterCount(mode);
   if (fromRoster===null) throw Error('固定ペアは2人ずつ選んでください（あと1人）。');
-  if (waitingTours()) throw Error('大会ペアを確認しています。少しお待ちください。');
   const config={mode,players:sequence(fromRoster===undefined ? Number($('playerCount').value) : fromRoster),courts:Number($('courtCount').value),totalRounds:Number($('roundCount').value),restOrder:$('restOrder').value};
   const date=freshPracticeDate();
   if (date) config.practiceDate=date;
   if (fromRoster!==undefined) {
     const names={};
-    if (mode==='pairs') planPairs(rosterPicks,setupTours()).forEach((s,i) => names[i+1]=s.names.slice());
+    if (mode==='pairs') planPairs(rosterPicks).forEach((s,i) => names[i+1]=s.names.slice());
     else shuffled(rosterPicks).forEach((nm,i) => names[i+1]=nm);
     config.names=names;
     if (mode==='pairs' && scoreApi() && $('scoring').checked) config.scoring=true;
@@ -1370,12 +1300,12 @@ function generate() {
   } catch(e) { notify(e.message); }
 }
 // --- 途中から来た人（固定ペア＋名簿のとき。2026-10-25 ユーザー要望：名前のない「9番ペア」だと記録に残らない） ---
-// 名簿から選んだ順に2人ずつペアにし（大会ペアは2人そろったら）、まだ使っていない番号を小さい順に付ける
+// 名簿から選んだ順に2人ずつペアにし、まだ使っていない番号を小さい順に付ける
 let joinPicks=[];
 const joinOn = () => !!(session && !viewerMode && session.mode==='pairs' && session.names);
 function joinPlan() {
   if (!joinOn() || !joinPicks.length) return [];
-  const t=own(tourCache,session.practiceDate), slots=planPairs(joinPicks,t && t.status==='ok' ? t.list : []);
+  const slots=planPairs(joinPicks);
   const used=new Set([...session.rounds.flatMap(r=>r.players),...Object.keys(session.names || {}).map(Number),
     ...[...document.querySelectorAll('#memberChips input:checked')].map(e=>Number(e.value))]);
   const free=sequence(12).filter(p=>!used.has(p));
@@ -1403,7 +1333,7 @@ function renderJoin() {
   $('joinPreview').hidden=!plan.length;
   $('joinPreview').replaceChildren(...plan.map(s=>{
     const li=document.createElement('li');
-    li.textContent=`${s.number ? `${s.number}番ペア` : '番号なし（12ペアまで）'}：${s.names[0]}・${s.names[1] || '（あと1人）'}${s.tournament ? `（🏆 ${s.category || '大会ペア'}）` : ''}`;
+    li.textContent=`${s.number ? `${s.number}番ペア` : '番号なし（12ペアまで）'}：${s.names[0]}・${s.names[1] || '（あと1人）'}`;
     if (s.names.length<2 || !s.number) li.className='pending';
     return li;
   }));
@@ -1731,7 +1661,7 @@ function init() {
   window.addEventListener('hashchange',()=>location.reload());
   $('playerCount').replaceChildren(...sequence(12).slice(1).map(n=>new Option(`${n}人`,n))); $('playerCount').value='12';
   ['courtCount','playerCount'].forEach(id=>$(id).addEventListener('change',updateInfo));
-  $('mode').addEventListener('change',()=>{ renderRoster(); loadTournaments(); });
+  $('mode').addEventListener('change',renderRoster);
   $('scoring').onchange=()=>{ scoringTouched=true; };
   // 画面に戻ってきたら、ほかの人が入れた点数をすぐ読む（隠れている間は読まない）
   document.addEventListener('visibilitychange',()=>{ if (!document.hidden) syncScores(); });
@@ -1756,7 +1686,6 @@ function init() {
   try {
     if (saved) { const parsed=JSON.parse(saved); if (!validSession(parsed)) throw Error('invalid'); session=parsed; restoreInputs(); if (pendingScoreRegistration()) registerScores(true); render(); notify('前回保存した対戦表を復元しました。'); }
   } catch { notify('前回のデータを復元できませんでした。新しい対戦表を作成できます。'); }
-  loadTournaments();
 }
 // Startup is kept separate so Node tests exercise the exact production functions.
 init();
