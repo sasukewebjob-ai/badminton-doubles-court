@@ -16,7 +16,6 @@
   --f-bg: #fde7ef; --f-line: #f3a9c2; --f-fg: #86204a;
   --g-bg: #fff0cf; --g-line: #e9bf5c; --g-fg: #6b4300;
   --off-bg: #e4e8e5; --off-line: #c9d1cc; --off-fg: #7a857e;
-  --tour-bg: #fbefc9; --tour-fg: #7a5600;
   --warn-bg: #fff3d1; --warn-line: #eccb72; --warn-fg: #6e4b00;
   --sel: #0a7350; --sel-fg: #ffffff;
   --font: -apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Noto Sans JP', Meiryo, sans-serif;
@@ -87,8 +86,6 @@ h2 { font-size: 22px; font-weight: 900; letter-spacing: .02em; }
 .quick .btn { grid-column: 1 / -1; font-size: 15px; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 14px; display: grid; gap: 10px; }
 .field { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-weight: 700; flex-wrap: wrap; }
-.tourline { font-size: 13px; color: var(--tour-fg); background: var(--tour-bg); border-radius: 8px; padding: 6px 10px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.tourline button { appearance: none; border: 1px solid currentColor; background: none; border-radius: 6px; padding: 2px 8px; font-size: 12px; }
 
 /* コート：体育館と同じ 上段 C D ／ 下段 A B */
 .courts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
@@ -103,7 +100,6 @@ h2 { font-size: 22px; font-weight: 900; letter-spacing: .02em; }
 .pr .pm { flex: 1; border: 0; border-radius: 0; min-height: 42px; font-size: 14px; padding: 2px 3px; }
 .pr .pm + .pm { border-left: 1.5px solid var(--surface); }
 .tag { font-style: normal; font-size: 10px; font-weight: 700; padding: 0 5px; display: flex; align-items: center; background: var(--sunken); color: var(--muted); white-space: nowrap; }
-.tag.tour { background: var(--tour-bg); color: var(--tour-fg); }
 .tag.tmp { background: var(--warn-bg); color: var(--warn-fg); }
 .blist small { display: block; color: var(--muted); font-size: 12px; padding-left: 1em; }
 
@@ -159,18 +155,6 @@ const GENDER = {
 // HANDOFF_KEY：対戦表の画面へ渡す内容（index.html が #today で開かれたときに読む）
 const STATE_KEY = 'kalidia-today-v1';
 const HANDOFF_KEY = 'kalidia-handoff-v1';
-// 大会ペアはスプシ（固定ペア版と同じ窓口）から読む。公開ページ以外（手元のファイル・テスト）では通信しない。
-// テストは window.SCORE_API_URL で偽の窓口に向ける
-const SCORE_API = 'https://script.google.com/macros/s/AKfycbwwYPljkI-6oMhpUZkCY3oohtZFEM6uxlMrtZUEAoq3AJS0zq3e0Nj31ZyMQshIsKM2Zw/exec';
-function scoreApi() {
-  if (typeof window.SCORE_API_URL === 'string') return window.SCORE_API_URL;
-  return location.hostname === 'sasukewebjob-ai.github.io' ? SCORE_API : '';
-}
-// スプシの大会ペアを使うか。2026-11-23 ユーザー要望で一旦止めた（戻すときは true にする）。
-// 止めている間は大会ペアを読まず、前に読んで端末に残っている大会ペアも使わない。「大会ペア」ボタンと大会ペアの行も出さない。
-// 全部のペアが練習用ペアになる。テストは window.SHEET_TOURS=true で、使うときの動きを確かめる
-const SHEET_TOURS = false;
-const sheetToursOn = () => SHEET_TOURS || window.SHEET_TOURS === true;
 const MAX_DOUBLES = 26;   // ダブルス版（index.html）の参加人数の上限
 const MAX_GUEST_NAME = 10;
 
@@ -228,20 +212,18 @@ function h(tag, attrs) {
 }
 const B = (cls, act, label, data) => h('button', Object.assign({ class: cls, type: 'button', 'data-act': act }, data), label);
 const segBtn = (act, v, label, on) => h('button', { type: 'button', 'data-act': act, 'data-v': v, 'aria-pressed': on }, label);
-const tagEl = tour => h('i', { class: 'tag' + (tour ? ' tour' : '') }, tour ? '大会' : '練習');
 
 // ── 状態 ──
 // st：保存する内容。ui：保存しない内容（選択中の人・開いている確認・入力途中のゲスト名）
 let st, toastTimer;
 const ui = { sel: [], sheet: null, guestName: '', guestG: 'M', attendMode: 'off' };   // attendMode：出欠でタップしたときに付ける印（off＝休み／late＝遅れて来る）
-let tour = { status: 'idle' };   // 大会ペアの読み込み状況（idle / off / loading / ok / error）
 
 function fresh(date) {
   return { v: 1, date, step: 1, off: [], late: [], guests: [], mode: 'split', layout: 'single', lastVariant: {}, place: {}, pairs: [], temp: [],
-    mixCourts: 4, mixRounds: 10, splitRounds: 10, scoring: false, tours: null, built: null };
+    mixCourts: 4, mixRounds: 10, splitRounds: 10, scoring: false, built: null };
 }
 // ── 遅れて来る人と仮のペア（3回目-2。2026-11-11） ──
-// late：遅れて来る人（来ているが、最初の対戦表には入らない）。大会ペアなどの相方が遅れて来る人は、
+// late：遅れて来る人（来ているが、最初の対戦表には入らない）。ペアの相方が遅れて来る人は、
 // 来るまで、ほかの人と仮のペアを組める（temp。相方が来たら、表の「来た・帰る」で元のペアに戻る）
 const realPair = (s, n) => s.pairs.find(p => p.a === n || p.b === n);
 const lateIn = (s, n) => s.late.indexOf(n) >= 0;
@@ -287,7 +269,7 @@ function sanitize(s) {
   const used = new Set();
   (Array.isArray(s.pairs) ? s.pairs : []).forEach(p => {
     if (!p || p.a === p.b || used.has(p.a) || used.has(p.b) || !f.place[p.a] || f.place[p.a] !== f.place[p.b]) return;
-    used.add(p.a); used.add(p.b); f.pairs.push({ a: p.a, b: p.b, tour: !!p.tour });
+    used.add(p.a); used.add(p.b); f.pairs.push({ a: p.a, b: p.b });
   });
   f.late = Array.from(new Set((Array.isArray(s.late) ? s.late : []).filter(n => all.has(n) && !off.has(n))));
   (Array.isArray(s.temp) ? s.temp : []).forEach(t => { if (t && typeof t.a === 'string' && typeof t.b === 'string') f.temp.push({ a: t.a, b: t.b }); });
@@ -297,7 +279,7 @@ function sanitize(s) {
   f.splitRounds = [10, 15, 20, 25, 30].indexOf(s.splitRounds) >= 0 ? s.splitRounds : 10;
   f.scoring = s.scoring === true;
   f.step = s.step === 2 ? 2 : 1;
-  if (s.tours && typeof s.tours.date === 'string' && Array.isArray(s.tours.list)) f.tours = { date: s.tours.date, list: cleanTours(s.tours.list) };
+  // 以前の保存データにある大会ペア（tours）とペアの大会の印（tour）は読まない（2026-12-03 に大会ペアの連携を消した）
   if (s.built && (s.built.t === 'mix' || s.built.t === 'split') && s.built.date === f.date) f.built = { t: s.built.t, date: s.built.date };
   return f;
 }
@@ -333,71 +315,17 @@ const pairable = n => !isLate(n) && !tempOf(n) && (!pairOf(n) || !!waitsFor(st, 
 // 手で2人をペアにできるか。遅れて来る人も、ペアなしの人とは組める（来たら2人で入る）。仮のペアの人・ペアのある人は組めない
 const canMakePair = (x, y) => x !== y && !tempOf(x) && !tempOf(y) &&
   (isLate(x) || isLate(y) ? !pairOf(x) && !pairOf(y) : pairable(x) && pairable(y));
-// 2人をペアにする。どちらかが相方を待っているなら仮のペア、そうでなければ練習用ペア（遅れて来る人を含むペアも練習用ペア）
+// 2人をペアにする。どちらかが相方を待っているなら仮のペア、そうでなければふつうのペア（遅れて来る人を含むペアも）
 function makePair(x, y) {
   if (!isLate(x) && !isLate(y) && (waitsFor(st, x) || waitsFor(st, y))) st.temp.push({ a: x, b: y });
-  else st.pairs.push({ a: x, b: y, tour: isTour(x, y) });
-}
-
-// ── 大会ペア（スプシの「ペア」シート。固定ペア版と同じ窓口の tournaments を読む） ──
-function cleanTours(list) {
-  return (Array.isArray(list) ? list : [])
-    .filter(t => t && typeof t.name === 'string' && Array.isArray(t.pairs))
-    .map(t => ({ name: t.name, date: String(t.date || ''),
-      pairs: t.pairs.filter(p => p && Array.isArray(p.names) && p.names.length === 2 && p.names.every(x => typeof x === 'string' && x)).map(p => ({ names: p.names.slice(0, 2) })) }))
-    .sort((a, b) => a.date.localeCompare(b.date));
-}
-const tourList = () => sheetToursOn() && st.tours && st.tours.date === st.date ? st.tours.list : [];
-// 名簿・ゲストの名前に直した大会ペア（スプシの書き方の違いは同じ人とみなす。相方が2人いるときは大会日の早い方）
-function tourPairs() {
-  const byCanon = {}; people().forEach(p => { byCanon[canon(p.n)] = p.n; });
-  const used = new Set(), out = [];
-  tourList().forEach(t => t.pairs.forEach(p => {
-    const a = byCanon[canon(p.names[0])], b = byCanon[canon(p.names[1])];
-    if (!a || !b || a === b || used.has(a) || used.has(b)) return;
-    used.add(a); used.add(b); out.push([a, b]);
-  }));
-  return out;
-}
-const isTour = (a, b) => tourPairs().some(t => (t[0] === a && t[1] === b) || (t[0] === b && t[1] === a));
-function refreshTourFlags() { st.pairs.forEach(p => { p.tour = isTour(p.a, p.b); }); }
-// 窓口を読む。返事が来ないときは20秒で打ち切り、一時的なエラーは1回だけやり直す（固定ペア版の読み込みと同じ考え方）
-const TOUR_TIMEOUT_MS = 20000, TOUR_RETRY_MS = 1500;
-async function fetchTours(url, date) {
-  for (let attempt = 1; ; attempt++) {
-    const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
-    const timer = ctrl ? setTimeout(() => ctrl.abort(), TOUR_TIMEOUT_MS) : 0;
-    try {
-      const res = await fetch(url + '?' + new URLSearchParams({ action: 'tournaments', date }), { cache: 'no-store', signal: ctrl ? ctrl.signal : undefined });
-      const r = JSON.parse(await res.text());
-      if (r && r.ok) return cleanTours(r.tournaments);
-    } catch (e) { /* 下でやり直す */ }
-    finally { clearTimeout(timer); }
-    if (attempt >= 2) throw Error('tournaments');
-    await new Promise(done => setTimeout(done, TOUR_RETRY_MS));
-  }
-}
-async function loadTours(force) {
-  const url = scoreApi(), date = st.date;
-  if (!url || !sheetToursOn()) { tour = { status: 'off' }; return; }
-  if (tour.status === 'loading' || (tour.status === 'ok' && tour.date === date && !force)) return;
-  tour = { status: 'loading' }; render();
-  try {
-    const list = await fetchTours(url, date);
-    // 読んでいる間に日付が変わった（前回の内容をどうするか選んだ）ら、古い日の結果は使わない
-    if (st.date === date) { st.tours = { date, list }; tour = { status: 'ok', date }; refreshTourFlags(); save(); }
-    else tour = { status: 'idle' };
-  } catch (e) { tour = { status: 'error' }; }
-  render();
-  if (tour.status === 'idle') loadTours();
+  else st.pairs.push({ a: x, b: y });
 }
 
 // ── コートへの振り分け ──
-// 大会ペア（2人とも来ている）をまとめ、残りは2人ずつの仮の組にする
+// 2人ずつの仮の組にする
 function unitsOf(names) {
   const left = new Set(names), units = [];
-  tourPairs().forEach(t => { if (left.has(t[0]) && left.has(t[1])) { units.push([t[0], t[1]]); left.delete(t[0]); left.delete(t[1]); } });
-  // 遅れて来る人は、大会ペアでなければ練習用ペアに組まない（来てから組む。組むと相方が待つことになる）
+  // 遅れて来る人はペアに組まない（来てから組む。組むと相方が待つことになる）
   const rest = names.filter(n => left.has(n) && !isLate(n));
   for (let i = 0; i < rest.length; i += 2) units.push(rest.slice(i, i + 2));
   names.filter(n => left.has(n) && isLate(n)).forEach(n => units.push([n]));
@@ -409,7 +337,7 @@ function spread(units, targets) {
   units.forEach(u => {
     const t = targets.slice().sort((x, y) => count[x] - count[y])[0];
     u.forEach(n => { st.place[n] = t; }); count[t] += u.length;
-    if (u.length === 2) st.pairs.push({ a: u[0], b: u[1], tour: isTour(u[0], u[1]) });
+    if (u.length === 2) st.pairs.push({ a: u[0], b: u[1] });
   });
 }
 // 今の配置で、男女をどう分けられるか（上段と下段／左と右に分かれていればそこで分ける。分かれていなければ全員を入れる）
@@ -440,20 +368,6 @@ function pairRest() {
   });
   return made;
 }
-function applyTour() {
-  let made = 0;
-  tourPairs().forEach(t => {
-    const a = t[0], b = t[1];
-    if (isOff(a) || isOff(b)) return;
-    const cur = pairOf(a);
-    if (cur && (cur.a === b || cur.b === b)) { cur.tour = true; return; }
-    const target = st.place[a] || st.place[b] || groups().map(gid).sort((x, y) => membersIn(x).length - membersIn(y).length)[0];
-    st.pairs = st.pairs.filter(p => p.a !== a && p.b !== a && p.a !== b && p.b !== b);
-    st.place[a] = target; st.place[b] = target; st.pairs.push({ a, b, tour: true }); made++;
-  });
-  keepTemps(st);
-  return made;
-}
 // 配置を変えたら、前のコートと面が重なるコートへ移す。分かれるときはペアを崩さずに順番に振り分ける
 function setLayout(id) {
   if (id === st.layout) return;
@@ -474,18 +388,17 @@ function setLayout(id) {
   });
   st.place = next; ui.sel = []; cleanPairs();
 }
-// 大会ペアは2人一緒に、練習用ペアの人とペアなしの人は1人ずつ選ぶ。
-// 相方が遅れて来る人は1人で選ぶ（来るまで仮のペアを組めるように。遅れて来る人の側をタップすれば2人一緒）
+// 1人ずつ選ぶ（2026-12-03 までは、大会ペアだけ2人一緒に選んでいた）。
+// 相方が遅れて来る人も1人で選ぶ（来るまで仮のペアを組めるように）
 function toggleSel(n) {
-  const p = pairOf(n), names = p && p.tour && !waitsFor(st, n) ? [p.a, p.b] : [n];
-  ui.sel = names.every(x => ui.sel.indexOf(x) >= 0) ? ui.sel.filter(x => names.indexOf(x) < 0) : ui.sel.concat(names.filter(x => ui.sel.indexOf(x) < 0));
+  ui.sel = ui.sel.indexOf(n) >= 0 ? ui.sel.filter(x => x !== n) : ui.sel.concat([n]);
 }
 // 選んだ2人の場所を入れ替える。ペアの相方はそのままなので、相手だけが入れ替わる
 function swapSel() {
   const x = ui.sel[0], y = ui.sel[1], px = pairOf(x), py = pairOf(y), gx = st.place[x], gy = st.place[y];
   if (gy) st.place[x] = gy; else delete st.place[x];
   if (gx) st.place[y] = gx; else delete st.place[y];
-  const put = (p, from, to) => { if (!p) return; if (p.a === from) p.a = to; else p.b = to; p.tour = isTour(p.a, p.b); };
+  const put = (p, from, to) => { if (!p) return; if (p.a === from) p.a = to; else p.b = to; };
   put(px, x, y); put(py, y, x);
   ui.sel = []; cleanPairs();
 }
@@ -512,7 +425,7 @@ function splitCheck() {
     const id = gid(cells), mem = membersIn(id);
     if (!mem.length) return;
     const real = pairsIn(id), label = glabel(cells);
-    const temps = st.temp.filter(t => st.place[t.a] === id).map(t => ({ a: t.a, b: t.b, tour: false, temp: true }));
+    const temps = st.temp.filter(t => st.place[t.a] === id).map(t => ({ a: t.a, b: t.b, temp: true }));
     const ps = real.filter(p => !isLate(p.a) && !isLate(p.b)).concat(temps);
     const later = real.filter(p => isLate(p.a) || isLate(p.b));
     const solo = mem.filter(n => !pairOf(n) && !tempOf(n) && !isLate(n));
@@ -529,14 +442,13 @@ function splitCheck() {
 function buildSplit() {
   const c = splitCheck();
   if (!c.groups.length || c.blocks.length) return;
-  // 大会ペアを先に並べる（表で1番から付く）。表の画面で、休みの少ない番号に大会ペアが入るように作る（2026-11-11）
   const data = { v: 1, t: 'split', date: st.date, at: Date.now(), rounds: st.splitRounds,
     groups: c.groups.map(g => {
-      const ps = g.pairs.filter(p => p.tour).concat(g.pairs.filter(p => !p.tour));
+      const ps = g.pairs;
       // day：表の「来た・帰る」で組み直すときに使う（遅れて来る人・相方を待っている人・元のペア・男女）
-      const day = { late: g.mem.filter(isLate), wait: g.wait.slice(), orig: g.later.map(p => [p.a, p.b, !!p.tour]), g: {} };
+      const day = { late: g.mem.filter(isLate), wait: g.wait.slice(), orig: g.later.map(p => [p.a, p.b]), g: {} };
       g.mem.forEach(n => { day.g[n] = infoOf(n).g; });
-      return { faces: g.cells.slice(), pairs: ps.map(p => [p.a, p.b]), tour: ps.map(p => !!p.tour), day };
+      return { faces: g.cells.slice(), pairs: ps.map(p => [p.a, p.b]), day };
     }) };
   try { localStorage.setItem(HANDOFF_KEY, JSON.stringify(data)); }
   catch (e) { toast('この端末では引き継げません（保存できないため）。'); return; }
@@ -576,15 +488,6 @@ function modeSeg() {
   return h('div', { class: 'seg', role: 'group', 'aria-label': '今日の回し方' },
     segBtn('mode', 'mix', '全員ごちゃまぜ', st.mode === 'mix'), segBtn('mode', 'split', 'コートを分ける', st.mode === 'split'));
 }
-function tourLine() {
-  if (tour.status === 'loading') return h('p', { class: 'tourline' }, '大会ペアを確認しています…');
-  const list = tourList(), names = list.map(t => t.name + ' ' + t.pairs.length + '組').join('、');
-  // 通信できなくても、今日すでに読めていた内容があればそれを使う
-  if (tour.status === 'error') return h('p', { class: 'tourline' }, list.length ? '大会ペア：' + names + '（通信できないため、前に読んだ内容です）' : '大会ペアを読み込めませんでした（通信できません）。', B('', 'tourload', 'もう一度'));
-  if (list.length) return h('p', { class: 'tourline' }, '大会ペア：' + names + '（スプシから）');
-  if (tour.status === 'ok') return h('p', { class: 'tourline' }, '今日が練習期間の大会はありません。');
-  return null;
-}
 // コートの画面上の位置 [行, 行数, 列, 列数]。1面+3面のL字は、3面を2面ある段に・1面を自分の段に、どちらも横いっぱいに置く
 function placeOf(cells, gs) {
   if (gs.some(c => c.length === 3)) {
@@ -619,7 +522,7 @@ function viewCourt() {
       h('button', { class: 'court-h', type: 'button', 'data-act': 'moveto', 'data-id': id, 'aria-label': glabel(cells) + 'へ入れる' },
         h('span', { class: 'faces' }, cells.join('+')), h('span', { class: 'meta' }, ps.length + 'ペア' + (temps.length ? '＋仮' + temps.length : '') + (solo.length ? '＋' + solo.length + '人' : ''))),
       h('div', { class: 'court-b' },
-        ps.map(p => h('div', { class: 'pr' }, pm(p.a), pm(p.b), tagEl(p.tour))),
+        ps.map(p => h('div', { class: 'pr' }, pm(p.a), pm(p.b))),
         // 仮のペア：相方が遅れて来る人が、来るまで組む相手
         temps.map(t => h('div', { class: 'pr tmp' }, pm(t.a), pm(t.b), h('i', { class: 'tag tmp' }, '仮'))),
         solo.map(n => chip(n, ' solo')),
@@ -629,11 +532,10 @@ function viewCourt() {
   return [h('h2', null, 'コート割'), modeSeg(),
     h('div', { class: 'seg', role: 'group', 'aria-label': 'コートの分け方' }, LAYOUT_TYPES.map(t => segBtn('ltype', t.key, t.label, cur.type === t.key))),
     type.variants.length > 1 ? h('div', { class: 'vrow' }, h('span', null, type.prompt), h('div', { class: 'seg sm', role: 'group', 'aria-label': type.prompt }, type.variants.map(v => segBtn('layout', v.id, v.label, st.layout === v.id)))) : null,
-    h('div', { class: 'quick' }, B('btn line', 'auto', splitPlan().label), sheetToursOn() ? B('act', 'tour', '大会ペア') : null, B('act', 'pairrest', '残りをペアに'), B('act', 'clear', '空にする')),
-    tourLine(),
+    h('div', { class: 'quick' }, B('btn line', 'auto', splitPlan().label), B('act', 'pairrest', '残りをペアに'), B('act', 'clear', '空にする')),
     h('h3', { class: 'grp' }, 'まだ入っていない人 ', h('b', null, pool.length), '人'),
     pool.length ? h('div', { class: 'chips', id: 'pool' }, pool.map(p => chip(p.n, ''))) : h('p', { class: 'lead' }, present().length ? '全員コートに入りました。' : '参加する人がいません。'),
-    h('p', { class: 'how' }, '名前をタップすると、下に「◯へ」「2人を入れ替える」が出ます。' + (sheetToursOn() ? '大会ペアは2人一緒に、練習用ペアは1人ずつ選べます。' : '')),
+    h('p', { class: 'how' }, '名前をタップすると、下に「◯へ」「2人を入れ替える」が出ます。'),
     h('div', { class: 'courts' }, gs.map(court)),
     st.built && st.built.t === 'split' ? h('p', { class: 'note' }, '作った対戦表は、ここを変えても変わりません。変えたら、もう一度「対戦表を作る」を押します。') : null];
 }
@@ -691,12 +593,12 @@ function renderSheet() {
       h('button', { class: 'opt', type: 'button', 'data-act': 'newday', 'data-v': 'court' }, h('b', null, 'コート割だけ空にする'), h('small', null, '出欠とゲストは前回のまま、コートを空にします')),
       h('button', { class: 'opt', type: 'button', 'data-act': 'newday', 'data-v': 'all' }, h('b', null, '最初からやり直す'), h('small', null, '全員参加に戻し、ゲストとコート割を消します'))];
   } else if (s.t === 'build') {
-    const c = splitCheck(), ok = c.groups.length && !c.blocks.length, tours = g => g.pairs.filter(p => p.tour).length;
+    const c = splitCheck(), ok = c.groups.length && !c.blocks.length;
     kids = [h('h3', null, 'コートごとに対戦表を作る'),
-      c.groups.length ? h('div', { class: 'blist' }, c.groups.map(g => h('p', null, h('b', null, g.label), '　' + g.pairs.length + 'ペア' + (tours(g) ? '（🏆' + tours(g) + '）' : '') +
+      c.groups.length ? h('div', { class: 'blist' }, c.groups.map(g => h('p', null, h('b', null, g.label), '　' + g.pairs.length + 'ペア' +
         (g.pairs.length >= 2 && g.pairs.length <= MAX_PAIRS ? '・' + (g.courts < g.cells.length ? g.courts + '面で回す（' + g.cells.slice(0, g.courts).join('+') + '。ペアが少ないため）' : g.courts + '面で回す') : ''),
         // 遅れて来る人のいるコートは、あとから入る人・仮のペア・待つ人を出す（3回目-2）
-        g.later.length ? h('small', null, 'あとから入る：' + g.later.map(p => (p.tour ? '🏆' : '') + p.a + '・' + p.b).join('、')) : null,
+        g.later.length ? h('small', null, 'あとから入る：' + g.later.map(p => p.a + '・' + p.b).join('、')) : null,
         g.pairs.some(p => p.temp) ? h('small', null, '仮のペア（相方が来るまで）：' + g.pairs.filter(p => p.temp).map(p => p.a + '・' + p.b).join('、')) : null,
         g.wait.length ? h('small', null, '相方が来るまで待つ：' + g.wait.join('、')) : null,
         g.lateSolo.length ? h('small', null, '遅れて来る（来てから組む）：' + g.lateSolo.join('、')) : null))) : h('p', { class: 'lead' }, 'コートに人を入れてから作ります。'),
@@ -706,7 +608,6 @@ function renderSheet() {
       c.pool.length ? h('p', { class: 'lead' }, 'コートに入っていない人：' + c.pool.join('、') + '（対戦表には入りません）') : null,
       h('div', { class: 'field' }, h('span', null, '節数'), h('div', { class: 'seg sm' }, [10, 15, 20, 25, 30].map(v => segBtn('splitr', v, String(v), st.splitRounds === v)))),
       h('p', { class: 'lead' }, 'コートごとに固定ペアの表を作り、表の画面の上のボタンで切り替えます。コートの名前（C・Dなど）は、この画面の面の名前になります。'),
-      c.groups.some(tours) ? h('p', { class: 'lead' }, '🏆 大会ペアは、休みが少ない番号（1番から）に入ります。休みの回数の差は、どのペアも最大1回です。') : null,
       h('div', { class: 'row' }, B('act', 'close', 'やめる'), B('btn', 'buildsplit', '作る', { disabled: !ok }))];
   } else if (s.t === 'clear') {
     kids = [h('h3', null, 'コートを空にしますか'), h('p', { class: 'lead' }, 'コートに入れた人とペアを、すべて外します。出欠は変わりません。'),
@@ -762,7 +663,7 @@ document.addEventListener('click', e => {
     const name = ui.guestName.trim();
     if (!name) toast('ゲストの名前を入れます');
     else if (people().some(p => p.n === name || canon(p.n) === canon(name))) toast('同じ名前の人がいます');
-    else { st.guests.push({ name, g: ui.guestG }); ui.guestName = ''; refreshTourFlags(); }
+    else { st.guests.push({ name, g: ui.guestG }); ui.guestName = ''; }
   }
   else if (a === 'delguests') {
     const gone = st.guests.filter(g => isOff(g.name)).map(g => g.name);
@@ -772,11 +673,6 @@ document.addEventListener('click', e => {
   else if (a === 'ltype') { const t = LAYOUT_TYPES.find(x => x.key === v); setLayout(st.lastVariant[v] || t.variants[0].id); }
   else if (a === 'layout') setLayout(v);
   else if (a === 'auto') autoSplit();
-  else if (a === 'tour') {
-    if (!tourPairs().length) toast(tour.status === 'loading' ? '大会ペアを確認しています。少しお待ちください。' : '今日の出席者で組める大会ペアがありません');
-    else { const made = applyTour(); toast(made ? '大会ペアを' + made + '組、組みました' : '大会ペアはもう組んであります'); }
-  }
-  else if (a === 'tourload') { loadTours(true); return; }
   else if (a === 'pairrest') { const made = pairRest(); toast(made ? made + '組のペアを作りました' : 'ペアにできる人がいません'); }
   else if (a === 'clear') {
     if (Object.keys(st.place).length) ui.sheet = { t: 'clear' }; else toast('コートは空です');
@@ -814,10 +710,10 @@ document.addEventListener('click', e => {
   else if (a === 'newday') {
     if (v === 'all') st = fresh(todayStr());
     else { if (v === 'court') { st.place = {}; st.pairs = []; st.temp = []; } st.date = todayStr(); st.built = null; st.step = 1; }
-    ui.sheet = null; ui.sel = []; tour = { status: 'idle' }; loadTours();
+    ui.sheet = null; ui.sel = [];
   }
   else if (a === 'close') {
-    if (ui.sheet && ui.sheet.t === 'newday') { st.date = todayStr(); st.built = null; loadTours(); }   // 選ばずに閉じたら、そのまま使う
+    if (ui.sheet && ui.sheet.t === 'newday') { st.date = todayStr(); st.built = null; }   // 選ばずに閉じたら、そのまま使う
     ui.sheet = null;
   }
   save(); render();
@@ -836,7 +732,6 @@ if (st.date !== todayStr()) {
   else st = fresh(todayStr());
 }
 render();
-if (!ui.sheet) loadTours();
 </script>
 </body>
 </html>
