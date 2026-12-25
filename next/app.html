@@ -50,6 +50,7 @@ h2, h3, p { margin: 0; }
 
 main { padding-top: 16px; padding-bottom: calc(var(--dock-h, 90px) + 28px); display: grid; gap: 12px; }
 h2 { font-size: 20px; font-weight: 900; letter-spacing: .02em; }
+.nb { display: inline-block; }   /* この中では改行しない */
 .lead { color: var(--muted); font-size: 13px; }
 .note { font-size: 13px; color: var(--warn-fg); background: var(--warn-bg); border: 1px solid var(--warn-line); border-radius: 10px; padding: 8px 12px; display: grid; gap: 6px; }
 .ok { font-size: 14px; font-weight: 700; background: var(--accent-soft); border: 1px solid var(--accent-line); border-radius: 10px; padding: 8px 12px; display: grid; gap: 8px; }
@@ -82,6 +83,7 @@ h2 { font-size: 20px; font-weight: 900; letter-spacing: .02em; }
 .chip { flex-wrap: wrap; gap: 0 4px; }
 .chip em, .pm em { font-style: normal; font-size: 10px; text-decoration: none; display: inline-block; border: 1px solid currentColor; border-radius: 4px; padding: 0 3px; flex: none; }
 .chip.late, .pm.late { border-style: dotted; }
+.chip.late.pick { background: #a94f08; border-color: #a94f08; border-style: solid; color: #fff; }
 .chip.solo { border-style: dashed; }
 .chip.on, .pm.on { background: var(--accent); border-color: var(--accent); color: var(--accent-fg); }
 .chip.leaving { background: var(--bad); border-color: var(--bad); color: #fff; }
@@ -124,8 +126,9 @@ details > * + * { margin-top: 10px; }
 .pool.over { outline: 3px dashed var(--accent); outline-offset: 5px; border-radius: 10px; }
 .court-h { appearance: none; border: 0; width: 100%; padding: 6px 10px; background: var(--court); color: var(--court-fg); text-align: left; display: grid; gap: 1px; min-height: 58px; }
 .court-t { display: flex; align-items: baseline; justify-content: space-between; gap: 6px; }
-.faces { font-size: 22px; font-weight: 900; letter-spacing: .04em; line-height: 1.25; }
-.own { font-size: 13px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.faces { font-size: 22px; font-weight: 900; letter-spacing: .04em; line-height: 1.25; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.faces.long { font-size: 15px; letter-spacing: 0; }
+.letters { font-size: 14px; font-weight: 700; white-space: nowrap; flex: 1; }
 .cnt { font-size: 14px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .cnt.over { color: #ffd37a; }
 .meta { font-size: 12px; font-weight: 700; opacity: .92; }
@@ -160,6 +163,7 @@ details > * + * { margin-top: 10px; }
 .say.on { background: #c0580c; }
 .badge { background: #cf3a2a; color: #fff; padding: 3px 10px; border-radius: 14px; font-size: 13px; margin: 0 auto; text-align: center; }
 .badge.none { background: #1f8a4c; }
+.badge span { white-space: nowrap; }
 .match { padding: 8px 14px; border-bottom: 1px solid #ecf0f1; display: flex; align-items: center; gap: 8px; }
 .match:last-child { border-bottom: 0; }
 .face { background: var(--t-court); color: #fff; padding: 3px 8px; border-radius: 6px; font-weight: 700; font-size: 13px; min-width: 28px; text-align: center; }
@@ -258,6 +262,7 @@ const ALL_FACES = ['A', 'B', 'C', 'D'];
 // ── 面の配置（コート割アプリと同じ。体育館の4面は 上段 C D ／ 下段 A B） ──
 const CELLS = ['C', 'D', 'A', 'B'];
 const POS = { C: [1, 1], D: [1, 2], A: [2, 1], B: [2, 2] };   // [行, 列]
+const SPOT = { C: '左上', D: '右上', A: '左下', B: '右下' };   // 面の場所の言い方
 const FLIP = { C: 'A', D: 'B', A: 'C', B: 'D' };              // 上段と下段の入れ替え
 const LAYOUT_TYPES = [
   { key: 'single', label: '4コート', variants: [{ id: 'single', groups: [['C'], ['D'], ['A'], ['B']] }] },
@@ -269,7 +274,7 @@ const LAYOUT_TYPES = [
     { id: '2+1+1-bottom', label: '下', groups: [['C'], ['D'], ['A', 'B']] },
     { id: '2+1+1-left', label: '左', groups: [['A', 'C'], ['D'], ['B']] },
     { id: '2+1+1-right', label: '右', groups: [['C'], ['B', 'D'], ['A']] }] },
-  { key: '1+3', label: '1面+3面', prompt: '単独にする面', variants: CELLS.map(x => ({ id: '1+3-' + x, label: x, groups: [[x], CELLS.filter(y => y !== x).sort()] })) },
+  { key: '1+3', label: '1面+3面', prompt: '1面だけの場所', variants: CELLS.map(x => ({ id: '1+3-' + x, label: SPOT[x], groups: [[x], CELLS.filter(y => y !== x).sort()] })) },
   { key: 'all', label: '4面統合', variants: [{ id: 'all', groups: [['A', 'B', 'C', 'D']] }] },
 ];
 const LAYOUTS = [];
@@ -320,7 +325,7 @@ const seg = (act, list, cur, name, cls) => h('div', { class: 'seg' + (cls === un
 // ══════ 状態 ══════
 // st：練習の内容（保存する）。view：この端末の表示（どの画面・どの表を開いているか）。ui：保存しない（選択中の人・開いている窓・入力途中）
 let st, view, toastTimer;
-const ui = { sel: [], sheet: null, guestName: '', guestG: 'M', mark: 'off', notice: null, saveFailed: false };
+const ui = { sel: [], sheet: null, guestName: '', guestG: 'M', notice: null, saveFailed: false };
 
 // split：コートを分けるか（null＝まだ決めていない）／late：遅れて来る人／place：人→コート／pairs・temp：ペア・仮のペア
 // way・ways：回し方（全体・コートごと）／faces：分けない日に使う面の数／wishes：休み指定 [{r:節, n:名前}]
@@ -399,9 +404,19 @@ const present = () => people().filter(p => !isOff(p.n));
 const groups = () => layoutOf(st.layout).groups;
 const membersIn = id => present().filter(p => own(st.place, p.n) === id).map(p => p.n);
 const wayOf = id => id === ALL || st.split === false ? 'random' : own(st.ways, id) || st.way;
-const facesLabel = cells => cells.length === 4 ? '全コート' : 'コート' + cells.join('+');
-const labelOf = id => id === ALL ? '全員' : own(st.labels, id) || facesLabel(id.split(''));
-const fullLabel = id => id === ALL ? '' : own(st.labels, id) ? st.labels[id] + '（' + id.split('').join('+') + '）' : facesLabel(id.split(''));
+// ── 画面に出すコートの名前と、面の文字（2026-12-25） ──
+// 分けたコートは、それぞれ A から付け直す（2面ならどちらも A・B、3面なら A・B・C）。コートの区別は「上段・下段」などの名前でする。
+// 1面だけのコートは、4つとも1面の日は A〜D、ほかの日は文字を出さない。保存と計算の id・faces は、体育館の場所の文字のまま
+const LETTERS = 'ABCD';
+const spotName = id => id.length === 4 ? '全コート' : id.length === 3 ? '3面コート' : id.length === 2 ? { CD: '上段', AB: '下段', AC: '左側', BD: '右側' }[id]
+  : { '1+3': '1面コート', '2+1+1': SPOT[id] }[layoutOf(st.layout).type] || 'コート' + id;
+const shownFaces = id => id === ALL ? ALL_FACES : id.length > 1 ? LETTERS.slice(0, id.length).split('') : spotName(id) === 'コート' + id ? [id] : [''];
+const letters = id => shownFaces(id).filter(Boolean).join('・');
+const labelOf = id => id === ALL ? '全員' : own(st.labels, id) || spotName(id);
+const shortLabel = id => own(st.labels, id) || spotName(id).replace(/^コート/, '');
+const fullLabel = id => id === ALL ? '' : labelOf(id) + (letters(id) && (id.length > 1 || own(st.labels, id)) ? '（' + letters(id) + '）' : '');
+// 付け直した文字が、体育館のどの面か（例：A＝左・B＝右）
+const faceMap = id => id.split('').map((c, i) => LETTERS[i] + '＝' + (id.length > 2 ? SPOT[c] : SPOT[c][POS[id[0]][0] === POS[id[1]][0] ? 0 : 1])).join('・');
 
 // 休みにした人のペアは消さずに眠らせておく（押し間違いで休みにしても、戻せば元のコート・ペアに戻る）。いま有効なペアだけを返す
 const pairIn = (s, n) => s.pairs.find(p => (p.a === n || p.b === n) && !s.off.includes(p.a) && !s.off.includes(p.b));
@@ -550,7 +565,7 @@ function plan() {
       const solo = mem.filter(n => !pairOf(n) && !tempOf(n) && !isLate(n));
       if (solo.length) {
         g.solo = mem.filter(pairable).length > 1 ? 'pair' : 'move';   // 2人以上なら組める。1人だけなら、コート割で動かしてもらう
-        g.problems.push(name + 'ペアになっていない人がいます（' + solo.join('、') + '）' + (g.solo === 'move' ? '。ほかのコートへ移す・休みにする・このコートをランダムにする、のどれかにします' : ''));
+        g.problems.push(name + 'ペアになっていない人がいます（' + solo.join('、') + '）' + (g.solo === 'move' ? '。ほかのコートへ移す・欠席にする・このコートをランダムにする、のどれかにします' : ''));
       }
       else if (g.count < 2) g.problems.push(name + '最初から入るペアが' + g.count + '組です（2組から作れます）');
       if (g.count > E.MAX_PAIRS) g.problems.push(name + g.count + 'ペアいます（1つの表は' + E.MAX_PAIRS + 'ペアまで）');
@@ -712,27 +727,39 @@ function mixGuide() {
   if (n > E.MAX_PEOPLE) return '1つの表は' + E.MAX_PEOPLE + '人までです（今 ' + n + '人）。「分ける」にすると作れます。';
   return n + '人なら ' + c + '面で回して、' + (rest ? '毎節 ' + rest + '人が休みです。' : '休みはありません。') + (c < st.faces ? '（' + st.faces + '面には' + st.faces * 4 + '人必要）' : '');
 }
+// 最初の3画面（2026-12-25）：欠席の人 → 遅刻の人 → コートを分けるか。どれも、上の流れでは「参加する人」
+function peopleChips(list, chip, count) {
+  const of = (g, guest) => list.filter(p => !!p.guest === guest && (guest || p.g === g));
+  return [['m', '男性', of('M', false)], ['f', '女性', of('F', false)], ['g', 'ゲスト', of('', true)]].filter(([dot, , l]) => dot === 'g' || l.length).map(([dot, label, l]) => [
+    h('h3', { class: 'grp' }, h('span', { class: 'dot ' + dot }), label + ' ', h('b', null, count(l)), dot === 'g' ? '人' : '/' + l.length + '人'), l.length ? h('div', { class: 'chips' }, l.map(chip)) : null]);
+}
 function viewPeople() {
   const chip = p => {
     const off = isOff(p.n), late = isLate(p.n);
-    return h('button', { class: 'chip ' + cls(p.n) + (off ? ' off' : '') + (late ? ' late' : ''), type: 'button', 'data-act': 'tog', 'data-n': p.n, 'aria-pressed': ui.mark === 'late' ? late : off },
-      p.n, off ? h('em', null, '休') : late ? h('em', null, '遅刻') : null);
+    return h('button', { class: 'chip ' + cls(p.n) + (off ? ' off' : '') + (late ? ' late' : ''), type: 'button', 'data-act': 'tog', 'data-n': p.n, 'aria-pressed': off }, p.n, off ? h('em', null, '欠席') : late ? h('em', null, '遅刻') : null);
   };
-  const ps = people(), of = (g, guest) => ps.filter(p => !!p.guest === guest && (guest || p.g === g)), m = of('M', false), f = of('F', false), g = of('', true);
-  const here = l => l.filter(p => !isOff(p.n)).length;
-  const grp = (dot, label, l, tail) => h('h3', { class: 'grp' }, h('span', { class: 'dot ' + dot }), label + ' ', h('b', null, here(l)), tail);
+  return [
+    h('h2', null, '本日欠席の人をタップしてください'),
+    h('p', { class: 'lead' }, 'もう一度タップすると、参加に戻ります。'),
+    peopleChips(people(), chip, l => l.filter(p => !isOff(p.n)).length),
+    guestRow('addguest'),
+    h('p', { class: 'foot' }, st.guests.some(g => isOff(g.name)) ? B('link', 'delguests', '欠席にしたゲストを消す') : null, st.off.length ? B('link', 'allon', '全員参加に戻す') : null),
+    h('div', { class: 'card' }, dayField())
+  ];
+}
+function viewLate() {
+  const chip = p => h('button', { class: 'chip ' + cls(p.n) + (isLate(p.n) ? ' late pick' : ''), type: 'button', 'data-act': 'toglate', 'data-n': p.n, 'aria-pressed': isLate(p.n) }, p.n, isLate(p.n) ? h('em', null, '遅刻') : null);
+  return [
+    h('h2', null, h('span', { class: 'nb' }, '本日ゲーム練習に遅刻の人を'), h('span', { class: 'nb' }, 'タップしてください')),
+    h('p', { class: 'lead' }, 'いなければ、そのまま「次へ」を押します。遅刻の人は最初の対戦表に入りません。来たら、対戦表の画面の「遅刻・早退」で入れます。'),
+    present().length ? null : h('p', { class: 'note' }, '参加する人がいません。前の画面に戻ってください。'),
+    peopleChips(present(), chip, l => l.filter(p => !isLate(p.n)).length)
+  ];
+}
+function viewSplit() {
   return [
     h('h2', null, 'コートを分けますか'), wayCards(),
-    st.split === false ? h('div', { class: 'card' }, h('div', { class: 'field' }, h('span', null, '使う面の数'), seg('faces', [1, 2, 3, 4], st.faces, '使う面の数')), h('p', { class: 'lead', id: 'mixguide' }, mixGuide())) : null,
-    h('h2', { style: 'margin-top:8px' }, '参加する人'),
-    h('div', { class: 'vrow' }, h('span', null, 'タップした人を'), seg('mark', [['off', '休みにする'], ['late', '遅刻にする']], ui.mark, 'タップした人をどうするか')),
-    h('p', { class: 'lead' }, ui.mark === 'late' ? '遅刻の人は、最初の対戦表に入りません。来たら、対戦表の画面の「遅刻・早退」で入れます。' : '来ない人をタップします。もう一度タップすると戻ります。'),
-    grp('m', '男性', m, '/' + m.length + '人'), h('div', { class: 'chips' }, m.map(chip)),
-    grp('f', '女性', f, '/' + f.length + '人'), h('div', { class: 'chips' }, f.map(chip)),
-    grp('g', 'ゲスト', g, '人'), g.length ? h('div', { class: 'chips' }, g.map(chip)) : null,
-    guestRow('addguest'),
-    h('p', { class: 'foot' }, g.some(p => isOff(p.n)) ? B('link', 'delguests', '休みにしたゲストを消す') : null, st.off.length ? B('link', 'allon', '全員参加に戻す') : null),
-    h('div', { class: 'card' }, dayField())
+    st.split === false ? h('div', { class: 'card' }, h('div', { class: 'field' }, h('span', null, '使う面の数'), seg('faces', [1, 2, 3, 4], st.faces, '使う面の数')), h('p', { class: 'lead', id: 'mixguide' }, mixGuide())) : null
   ];
 }
 
@@ -754,10 +781,10 @@ function viewCourt() {
   const court = cells => {
     const id = gid(cells), mem = membersIn(id), random = wayOf(id) === 'random', at = placeOf(cells, gs), max = FACE_CAPACITY * cells.length;
     const ps = random ? [] : pairsIn(id), temps = random ? [] : st.temp.filter(t => st.place[t.a] === id);
-    const solo = random ? mem : mem.filter(n => !pairOf(n) && !tempOf(n)), name = own(st.labels, id);
+    const solo = random ? mem : mem.filter(n => !pairOf(n) && !tempOf(n)), name = shortLabel(id), sub = letters(id);
     return h('section', { class: 'court' + (at[3] === 2 ? ' w2' : '') + (random ? ' singles' : ''), 'data-gid': id, style: 'grid-row:' + at[0] + ' / span ' + at[1] + ';grid-column:' + at[2] + ' / span ' + at[3] },
       h('button', { class: 'court-h', type: 'button', 'data-act': 'court', 'data-id': id, 'aria-label': ui.sel.length ? labelOf(id) + 'へ入れる' : labelOf(id) + 'の名前・ペアの決め方' },
-        h('span', { class: 'court-t' }, h('span', { class: 'faces' }, cells.join('+')), name ? h('span', { class: 'own' }, name) : null, h('span', { class: 'cnt' + (mem.length > max ? ' over' : '') }, mem.length + '/' + max)),
+        h('span', { class: 'court-t' }, h('span', { class: 'faces' + (name.length > 4 ? ' long' : '') }, name), h('span', { class: 'letters' }, sub === name ? '' : sub), h('span', { class: 'cnt' + (mem.length > max ? ' over' : '') }, mem.length + '/' + max)),
         h('span', { class: 'meta' }, (mem.length ? sexCount(mem) + '　' : '') + (random ? 'ランダム' : 'ペア固定' + (ps.length ? ' ' + ps.length + '組' : '')))),
       h('div', { class: 'court-b' },
         ps.map(p => h('div', { class: 'pr' }, person(p.a, 'pm'), person(p.b, 'pm'))),
@@ -778,6 +805,7 @@ function viewCourt() {
       pool.length ? h('div', { class: 'chips', style: 'margin-top:8px' }, pool.map(p => person(p.n, 'chip'))) : h('p', { class: 'lead' }, present().length ? '全員コートに入りました。' : '参加する人がいません。')),
     pool.length < present().length ? null : h('p', { class: 'lead' }, '名前をタップして選ぶと、下に入れるコートが出ます。長押しして動かすこともできます。コートの緑の所をタップすると、コートの名前と、ランダム／ペア固定を変えられます。'),
     h('div', { class: 'courts' }, gs.map(court)),
+    gs.some(c => c.length === 2 || c.length === 3) ? h('p', { class: 'lead', id: 'facemap' }, '面の文字は、コートごとに A から付けます。', gs.filter(c => c.length === 2 || c.length === 3).map(c => [h('br'), labelOf(gid(c)) + '：' + faceMap(gid(c))])) : null,
     anyPairs ? h('div', { class: 'foot' }, B('link', 'courtshot', '📷 コート割を画像にする')) : null,
     st.tables.length ? h('p', { class: 'note' }, st.tables.some(isStale) ? '対戦表は、前の分け方のままです。対戦表の画面で作り直してください。' : 'ここで人を動かしても、作った対戦表はまだ変わりません。対戦表の画面で、何節から変えるかを選びます。ペアだけを変えたときは、対戦表を最初から作り直します。') : null];
 }
@@ -787,16 +815,16 @@ function wishRows() {
   const here = present().map(p => p.n);
   return st.wishes.map((w, i) => h('div', { class: 'wish' },
     h('select', { 'data-change': 'wishr', 'data-i': i, 'aria-label': '休む節' }, h('option', { value: '0', selected: !w.r }, '節を選ぶ'), Array.from({ length: Math.max(st.rounds, w.r) }, (_, k) => h('option', { value: k + 1, selected: w.r === k + 1 }, '第' + (k + 1) + '節'))),
-    h('select', { 'data-change': 'wishn', 'data-i': i, 'aria-label': '休む人' }, h('option', { value: '', selected: !w.n }, '人を選ぶ'), here.concat(w.n && !here.includes(w.n) ? [w.n] : []).map(n => h('option', { value: n, selected: w.n === n }, n + (here.includes(n) ? '' : '（休み）')))),
+    h('select', { 'data-change': 'wishn', 'data-i': i, 'aria-label': '休む人' }, h('option', { value: '', selected: !w.n }, '人を選ぶ'), here.concat(w.n && !here.includes(w.n) ? [w.n] : []).map(n => h('option', { value: n, selected: w.n === n }, n + (here.includes(n) ? '' : '（欠席）')))),
     B('act x', 'delwish', '×', { 'data-i': i, 'aria-label': (i + 1) + '行目を消す' })));
 }
 function viewSetup(p) {
   const small = (label, l) => l.length ? h('p', { class: 'lead' }, label + '：' + l.join('、')) : null, two = l => l.map(x => x.a + '・' + x.b);
   return [h('h2', null, '対戦表を作る'),
     p.groups.map(g => {
-      const rest = g.count - g.courts * E.perCourt(g.way), u = g.way === 'random' ? '人' : '組', faces = g.id === ALL ? ALL_FACES : g.faces;
+      const rest = g.count - g.courts * E.perCourt(g.way), u = g.way === 'random' ? '人' : '組', faces = shownFaces(g.id).slice(0, g.courts).join('・');
       return h('div', { class: 'card' }, h('h3', null, g.id === ALL ? '全員で回す' : fullLabel(g.id)),
-        h('p', null, h('b', null, g.count + (u === '人' ? '人' : 'ペア')), '・' + (g.way === 'random' ? 'ランダム' : 'ペア固定'), g.courts ? '・' + g.courts + '面（' + faces.slice(0, g.courts).join('・') + '）' : '', g.courts ? (rest ? '・毎節 ' + rest + u + '休み' : '・休みなし') : ''),
+        h('p', null, h('b', null, g.count + (u === '人' ? '人' : 'ペア')), '・' + (g.way === 'random' ? 'ランダム' : 'ペア固定'), g.courts ? '・' + g.courts + '面' + (faces ? '（' + faces + '）' : '') : '', g.courts ? (rest ? '・毎節 ' + rest + u + '休み' : '・休みなし') : ''),
         g.courts && g.courts < g.use ? h('p', { class: 'lead' }, g.use + '面には足りないので、' + g.courts + '面で回します。') : null,
         g.way === 'random' ? small('遅刻（まだ入れません）', g.late) : [small('遅刻の人が来たら入るペア', two(g.later)), small('仮のペア（相方が来るまで）', two(g.temps)), small('相方が来るまで試合に出ない人', g.wait), small('遅刻（来てからペアを決めます）', g.lateSolo)],
         g.solo === 'pair' ? B('act', 'pairrest', '残りをペアにする') : g.solo ? B('act', 'step', 'コート割で直す', { 'data-v': 'court' }) : null);
@@ -849,15 +877,15 @@ function changeOf(t, i) {
   return '第' + b.round + '節から　' + out.join('　');
 }
 function roundCard(t, i) {
-  const s = t.table, r = s.rounds[i], forced = E.forcedRest(s, r.round), here = t.now === r.round;
+  const s = t.table, r = s.rounds[i], forced = E.forcedRest(s, r.round), here = t.now === r.round, faces = shownFaces(t.id);
   const who = side => side.map((p, k) => [k ? h('i', { class: 'sep' }, '・') : null, h('span', null, nameOf(s, p))]);
   return h('section', { class: 'round' + (here ? ' now' : r.round < t.now ? ' done' : ''), id: 'round-' + r.round },
     h('div', { class: 'round-h' }, h('span', null, '第' + r.round + '節'), here ? h('span', { class: 'here' }, 'いま') : null,
       h('button', { class: 'say' + (speaking === t.id + r.round ? ' on' : ''), type: 'button', 'data-act': 'say', 'data-r': r.round, 'aria-label': '第' + r.round + '節を読み上げる' }, speaking === t.id + r.round ? '⏹ 停止' : '🔊'),
-      h('span', { class: 'badge' + (r.rest.length ? '' : ' none') }, r.rest.length ? '休み: ' + r.rest.map(p => nameOf(s, p) + (forced.includes(p) ? '*' : '')).join(restSep(s)) : '休みなし')),
+      h('span', { class: 'badge' + (r.rest.length ? '' : ' none') }, r.rest.length ? ['休み: ', r.rest.map((p, k) => [k ? restSep(s) : null, h('span', null, nameOf(s, p) + (forced.includes(p) ? '*' : ''))])] : '休みなし')),
     r.matches.map((m, k) => {
       const [a, b] = sidesOf(s, m), kind = kindOf(s, r, k);
-      return h('div', { class: 'match' }, h('span', { class: 'face' }, s.faces[k]), kind ? h('span', { class: 'kind ' + kind.cls }, kind.label) : null,
+      return h('div', { class: 'match' }, faces[k] ? h('span', { class: 'face' }, faces[k]) : null, kind ? h('span', { class: 'kind ' + kind.cls }, kind.label) : null,
         h('span', { class: 'who' }, who(a), h('i', { class: 'vs' }, ' VS '), who(b)));
     }));
 }
@@ -880,7 +908,8 @@ function viewTable() {
   const all = [...new Set(s.rounds.flatMap(r => r.players))].sort((a, b) => a - b), stale = isStale(t), last = undoStack[undoStack.length - 1];
   return [
     st.tables.length > 1 ? h('div', { class: 'tabs', role: 'group', 'aria-label': 'コートの切り替え' }, st.tables.map(x => h('button', { type: 'button', 'data-act': 'tab', 'data-v': x.id, 'aria-pressed': x === t },
-      labelOf(x.id), h('small', null, (own(st.labels, x.id) ? x.id.split('').join('+') + '・' : '') + (x.now ? '第' + x.now + '節' : '開始前') + (pendingOf(x).size ? '・要変更' : ''))))) : null,
+      labelOf(x.id), h('small', null, (own(st.labels, x.id) && letters(x.id) ? letters(x.id) + '　' : '') + (x.now ? '第' + x.now + '節' : '開始前') + (pendingOf(x).size ? '・要変更' : ''))))) : null,
+    st.tables.length > 1 ? h('p', { class: 'lead hint', id: 'eachcourt' }, '節はコートごとに進みます。下のボタンで進むのは「' + labelOf(t.id) + '」だけで、ほかのコートは変わりません。') : null,
     stale ? h('div', { class: 'note' }, h('p', null, 'コートの分け方か、ランダム／ペア固定を変えたので、この対戦表は使えません。最初から作り直します。'), h('div', { class: 'row' }, B('btn', 'setup', '対戦表を作り直す'))) : null,
     p.size ? h('div', { class: 'note', id: 'pending' }, h('p', null, h('b', null, '人が変わりましたが、この対戦表は前のままです'), h('br'), pendingText(p, t)), h('div', { class: 'row' }, B('btn', 'openpeople', '何節から変えるか選ぶ'))) : null,
     pool.length ? h('div', { class: 'note' }, h('p', null, 'コートが決まっていない人：' + pool.join('、')), h('div', { class: 'row' }, B('act', 'step', 'コート割で決める', { 'data-v': 'court' }))) : null,
@@ -898,17 +927,24 @@ function viewTable() {
 
 // ══════ 上の流れ・下の操作 ══════
 const stepList = () => st.split === false ? ['people', 'table'] : ['people', 'court', 'table'];
+const pageList = () => ['people', 'late', 'split'].concat(stepList().slice(1));   // 「次へ」で進む順。late と split は、上の流れでは「参加する人」の中
 const waiting = () => st.tables.reduce((k, t) => k + pendingOf(t).size, 0);
 function renderSteps() {
   const ps = present(), sub = { people: ps.length + '人', court: ps.filter(p => st.place[p.n]).length + '/' + ps.length + '人', table: !st.tables.length ? 'まだ' : st.tables.some(isStale) ? '作り直し' : waiting() ? '変更が必要' : '作成済み' }, name = { people: '参加する人', court: 'コート割', table: '対戦表' };
-  $('steps').replaceChildren(...stepList().map((k, i) => h('button', { class: 'step', type: 'button', 'data-act': 'step', 'data-v': k, 'aria-current': view.step === k ? 'step' : null }, h('b', null, h('i', null, i + 1), name[k]), h('span', null, sub[k]))));
+  $('steps').replaceChildren(...stepList().map((k, i) => h('button', { class: 'step', type: 'button', 'data-act': 'step', 'data-v': k, 'aria-current': (stepList().includes(view.step) ? view.step : 'people') === k ? 'step' : null }, h('b', null, h('i', null, i + 1), name[k]), h('span', null, sub[k]))));
 }
 function renderDock(p) {
   const ps = present(); let text, btns, acts = false;
+  const late = ps.filter(x => isLate(x.n)).length, prev = B('act', 'prev', '戻る');
   if (view.step === 'people') {
-    const late = ps.filter(x => isLate(x.n)).length;
-    text = ['参加 ', h('b', null, ps.length + '人'), '（' + sexCount(ps.map(x => x.n)) + '）', h('br'), '休み ' + (people().length - ps.length) + '人' + (late ? '・遅刻 ' + late + '人' : '')];
-    btns = B('btn', 'next', st.split ? 'コート割へ' : st.split === false ? '対戦表へ' : '次へ');
+    text = ['参加 ', h('b', null, ps.length + '人'), '（' + sexCount(ps.map(x => x.n)) + '）', h('br'), '欠席 ' + (people().length - ps.length) + '人' + (late ? '・遅刻 ' + late + '人' : '')];
+    btns = B('btn', 'next', '次へ');
+  } else if (view.step === 'late') {
+    text = ['遅刻 ', h('b', null, late + '人'), h('br'), '最初から参加 ' + (ps.length - late) + '人'];
+    btns = [prev, B('btn', 'next', '次へ')];
+  } else if (view.step === 'split') {
+    text = ['参加 ', h('b', null, ps.length + '人'), late ? [h('br'), 'うち遅刻 ' + late + '人'] : null];
+    btns = [prev, B('btn', 'next', st.split ? 'コート割へ' : st.split === false ? '対戦表へ' : '次へ')];
   } else if (view.step === 'court' && ui.sel.length) {
     acts = true;
     const [x, y] = ui.sel, two = ui.sel.length === 2, pairs = two && st.place[x] && wayOf(st.place[x]) === 'pairs', paired = ui.sel.some(n => pairOf(n) || tempOf(n));
@@ -916,11 +952,11 @@ function renderDock(p) {
     const can = pairs && canMakePair(x, y), temp = can && !ui.sel.some(isLate) && ui.sel.some(n => waitsFor(st, n));
     const mate = ui.sel.length === 1 && st.place[x] && wayOf(st.place[x]) === 'pairs' && pairOf(x) ? partner(pairOf(x), x) : null;
     text = [h('b', null, ui.sel.length <= 2 ? ui.sel.join('・') : ui.sel.length + '人'), ' を選んでいます'];
-    btns = [groups().map(c => B('act', 'moveto', (own(st.labels, gid(c)) || c.join('+')) + 'へ', { 'data-id': gid(c) })),
+    btns = [groups().map(c => B('act', 'moveto', shortLabel(gid(c)) + 'へ', { 'data-id': gid(c) })),
       mate ? B('act', 'sel', '相方の' + mate + 'も', { 'data-n': mate }) : null,
       swap ? B('act', 'swap', '2人を入れ替える') : null, can ? B('act', 'pair', temp ? '仮のペアにする' : 'ペアにする') : null,
       paired && ui.sel.some(n => wayOf(st.place[n]) === 'pairs') ? B('act', 'unpair', ui.sel.some(tempOf) ? '仮のペアを解く' : 'ペアを解く') : null,
-      ui.sel.some(n => st.place[n]) ? B('act', 'out', '外す') : null, B('act', 'seloff', '休みにする'), B('act x', 'selx', '×', { 'aria-label': '選ぶのをやめる' })];
+      ui.sel.some(n => st.place[n]) ? B('act', 'out', '外す') : null, B('act', 'seloff', '欠席にする'), B('act x', 'selx', '×', { 'aria-label': '選ぶのをやめる' })];
   } else if (view.step === 'court') {
     const placed = ps.filter(x => st.place[x.n]), solo = placed.filter(x => wayOf(st.place[x.n]) === 'pairs' && !pairOf(x.n) && !tempOf(x.n) && !isLate(x.n)).length;
     text = ['コートに ', h('b', null, placed.length + '/' + ps.length + '人'), solo ? [h('br'), 'ペアなし ' + solo + '人'] : null];
@@ -930,7 +966,9 @@ function renderDock(p) {
     btns = B('btn', 'build', '対戦表を作る', { disabled: p.problems.length > 0 });
   } else {
     const t = currentTable(), R = t.table.totalRounds;
-    text = [t.now ? ['いま ', h('b', null, '第' + t.now + '節'), h('br'), '全' + R + '節'] : ['試合の前', h('br'), '全' + R + '節']];
+    // コートを分けた日は、開いているコートの表だけが進む。どのコートを進めるのかを必ず出す
+    text = st.tables.length > 1 ? [h('b', null, labelOf(t.id)), h('br'), t.now ? 'いま 第' + t.now + '節' : '試合の前']
+      : t.now ? ['いま ', h('b', null, '第' + t.now + '節'), h('br'), '全' + R + '節'] : ['試合の前', h('br'), '全' + R + '節'];
     btns = [t.now ? B('act x', 'back', '◀', { 'aria-label': '前の節に戻す' }) : null, t.now ? B('act', 'say', speaking === t.id + t.now ? '⏹' : '🔊', { 'data-r': t.now, 'aria-label': 'いまの節を読み上げる' }) : null,
       t.now < R ? B('btn', 'forward', t.now ? '第' + (t.now + 1) + '節へ進む' : '第1節を始める') : null];
   }
@@ -948,7 +986,7 @@ function sheetNewDay(s) {
     st.tables.length ? B('link', 'close', '前回の対戦表を見る') : null];
 }
 function sheetCourt(s) {
-  return [h('h3', null, facesLabel(s.id.split('')) + ' の設定'),
+  return [h('h3', null, spotName(s.id) + ' の設定'),
     h('label', { class: 'field' }, h('span', null, '名前（任意）'), h('input', { type: 'text', id: 'courtName', maxlength: MAX_GUEST_NAME, placeholder: '例：男子・中級', autocomplete: 'off', value: s.name })),
     h('div', { class: 'field' }, h('span', null, 'このコートのペア'), seg('courtway', [['random', 'ランダム'], ['pairs', 'ペア固定']], wayOf(s.id), 'このコートのペアの決め方')),
     h('div', { class: 'row' }, B('btn', 'courtok', '決める'))];
@@ -988,7 +1026,7 @@ function sheetFaces(s) {
   const t = tableOf(s.id), x = t.table;
   return [sheetTitle(s, '使うコートの数を変える'), fromPicker(s, t), h('p', { class: 'q' }, h('i', null, '2'), '何面で回しますか'),
     seg('applyc', x.faces.map((_, i) => [i + 1, (i + 1) + '面']), s.courts, '使う面の数', ''),
-    h('p', { class: 'lead' }, s.courts ? x.faces.slice(0, s.courts).join('・') + ' を使います。' : '')];
+    h('p', { class: 'lead' }, s.courts ? shownFaces(t.id).slice(0, s.courts).join('・') + ' を使います。' : '')];
 }
 const sheetPairs = s => [sheetTitle(s, 'ペアを全部組み替える'), h('p', { class: 'lead' }, '選んだ節から、今までと違うペアにします。'), fromPicker(s, tableOf(s.id))];
 
@@ -1045,12 +1083,12 @@ function toast(msg) {
 // 描き直してもキーボード操作の位置（フォーカス）が消えないように、同じ部品を探して戻す
 function focusKey(el) { return el && el !== document.body && (el.id ? '#' + CSS.escape(el.id) : el.dataset && (el.dataset.act || el.dataset.change) ? Object.keys(el.dataset).map(k => '[data-' + k + '="' + CSS.escape(el.dataset[k]) + '"]').join('') : null); }
 function render() {
-  if (!stepList().includes(view.step)) view.step = 'people';
+  if (!pageList().includes(view.step)) view.step = 'people';
   if (ui.sheet && ui.sheet.kind && !tableOf(ui.sheet.id)) ui.sheet = null;
   const key = focusKey(document.activeElement), setup = view.step === 'table' && (view.setup || !st.tables.length) ? plan() : null;
   renderSteps();
   const old = st.date < todayStr() ? h('div', { class: 'note', id: 'oldday' }, h('p', null, '前回（' + dayLabel(st.date) + '）の内容です。'), h('div', { class: 'row' }, B('act', 'asknewday', '今日の練習を始める'))) : null;
-  $('view').replaceChildren(...h('div', null, old, view.step === 'people' ? viewPeople() : view.step === 'court' ? viewCourt() : setup ? viewSetup(setup) : viewTable()).childNodes);
+  $('view').replaceChildren(...h('div', null, old, view.step === 'people' ? viewPeople() : view.step === 'late' ? viewLate() : view.step === 'split' ? viewSplit() : view.step === 'court' ? viewCourt() : setup ? viewSetup(setup) : viewTable()).childNodes);
   renderDock(setup); renderSheet();
   $('date').textContent = dayLabel(st.date);
   $('undo').hidden = !undoStack.length;
@@ -1064,10 +1102,10 @@ const saveView = () => write(VIEW_KEY, JSON.stringify(view));
 // ══════ 読み上げ（index.html と同じ読み方・速さ） ══════
 let speaking = null;
 const yomi = n => own(SPEECH_KANA, n) || own(KANA, n) || n;
-function speechText(t, r) {
+function speechText(t, r, faces) {
   const names = p => [].concat(own(t.names, p) || p + '番').map(yomi);
   // 冒頭は漢字かな交じり（ひらがなと数字だけだと「だい・いち・せつ」と読まれる）
-  const parts = r.matches.map((m, i) => { const [a, b] = sidesOf(t, m); return t.faces[i] + 'コート、' + a.flatMap(names).join('、') + '、たい、' + b.flatMap(names).join('、'); });
+  const parts = r.matches.map((m, i) => { const [a, b] = sidesOf(t, m); return (faces[i] ? faces[i] + 'コート、' : '') + a.flatMap(names).join('、') + '、たい、' + b.flatMap(names).join('、'); });
   if (r.rest.length) parts.push('やすみ、' + r.rest.flatMap(names).join('、'));
   return '第' + r.round + '節の対戦を読み上げます！' + parts.join('。') + '。';
 }
@@ -1076,7 +1114,7 @@ function say(rn) {
   const t = currentTable(), key = t.id + rn, r = t.table.rounds[rn - 1], again = speaking === key;
   speechSynthesis.cancel(); speaking = null;
   if (!again && r) {
-    const u = new SpeechSynthesisUtterance(speechText(t.table, r));
+    const u = new SpeechSynthesisUtterance(speechText(t.table, r, shownFaces(t.id)));
     u.lang = 'ja-JP'; u.rate = 0.89; u.volume = 1.0;
     u.onend = u.onerror = () => { if (speaking === key) { speaking = null; render(); } };
     speaking = key; speechSynthesis.speak(u);
@@ -1134,7 +1172,7 @@ function paintTable(t, from, to) {
   const s = t.table, rounds = s.rounds.slice(from, to), split = s.rounds.length > IMG_ROUNDS;
   const title = '🏸 ' + (t.id === ALL ? 'ダブルス コート割' : fullLabel(t.id) + ' コート割') + (split ? '（第' + rounds[0].round + '〜' + rounds[rounds.length - 1].round + '節）' : '');
   const used = [...new Set(rounds.flatMap(r => r.players))].sort((a, b) => a - b), cols = s.mode === 'pairs' ? 2 : 3;
-  const X = 16, W = IMG_W - 32, HEAD = 44, ROW = 38;
+  const X = 16, W = IMG_W - 32, HEAD = 44, ROW = 38, faces = shownFaces(t.id);
   return (c, H) => {
     c.fillStyle = '#f0f4f8'; c.fillRect(0, 0, IMG_W, H);
     let y = titleBand(c, title, longDay(st.date));
@@ -1165,8 +1203,8 @@ function paintTable(t, from, to) {
       r.matches.forEach((m, i) => {
         const cy = y + HEAD + i * ROW + ROW / 2, kind = kindOf(s, r, i), [a, b] = sidesOf(s, m);
         if (i < r.matches.length - 1) { c.fillStyle = '#ecf0f1'; c.fillRect(X + 14, cy + ROW / 2 - 1, W - 28, 1); }
-        box(c, X + 14, cy - 13, 34, 26, 6, '#3498db'); c.font = 'bold 15px ' + IMG_FONT; write1(c, s.faces[i], X + 31, cy, '#fff', 'center');
-        let x = X + 58;
+        if (faces[i]) { box(c, X + 14, cy - 13, 34, 26, 6, '#3498db'); c.font = 'bold 15px ' + IMG_FONT; write1(c, faces[i], X + 31, cy, '#fff', 'center'); }
+        let x = X + (faces[i] ? 58 : 14);
         if (kind) {
           c.font = 'bold 10px ' + IMG_FONT; const w = c.measureText(kind.label).width + 8;
           box(c, X + 53, cy - 8, w, 16, 4, { 'k-m': '#2980b9', 'k-f': '#e0619b', 'k-x': '#8e44ad', 'k-o': '#27ae60' }[kind.cls]); write1(c, kind.label, X + 57, cy, '#fff'); x += w + 5;
@@ -1203,7 +1241,7 @@ function paintCourts() {
       box(c, x, y, w, hh, 12, '#fff'); box(c, x, y, w, HEAD, 12, '#0f5a41'); c.fillRect(x, y + HEAD - 12, w, 12);
       const count = k.mem.length + '人'; c.font = 'bold 15px ' + IMG_FONT; const cw = c.measureText(count).width;
       write1(c, count, x + w - 12, y + HEAD / 2, '#f2fbf6', 'right');
-      const label = k.cells.join('+') + (own(st.labels, k.id) ? '　' + st.labels[k.id] : ''); fitFont(c, label, 20, w - 36 - cw); write1(c, label, x + 12, y + HEAD / 2, '#f2fbf6');
+      const label = fullLabel(k.id); fitFont(c, label, 20, w - 36 - cw); write1(c, label, x + 12, y + HEAD / 2, '#f2fbf6');
       const iw = (w - 16 - (k.cols - 1) * 6) / k.cols;
       k.items.forEach((names, i) => {
         const ix = x + 8 + (i % k.cols) * (iw + 6), iy = y + HEAD + 8 + Math.floor(i / k.cols) * 40, people = names.filter(n => typeof n === 'string'), pw = iw / people.length;
@@ -1277,7 +1315,7 @@ function addGuest(tableId) {
   (tableId ? f => draft(f) : f => change('ゲストを足す', f))(() => { st.guests.push({ name, g: ui.guestG }); if (tableId && tableId !== ALL) st.place[name] = tableId; ui.guestName = ''; });
 }
 function goStep(v) {
-  if (v !== 'people' && st.split === null) { toast('先に、コートを分けるか選びます'); view.step = 'people'; render(); toTop(); return; }
+  if ((v === 'court' || v === 'table') && st.split === null) { toast('先に、コートを分けるか選びます'); view.step = 'split'; saveView(); render(); toTop(); return; }
   view.step = v; if (v !== 'table') hush();
   ui.sel = []; saveView(); render(); toTop();
 }
@@ -1334,12 +1372,13 @@ const ACT = {
     closeSheet(); render();
   },
   step: v => goStep(v),
-  next: () => { if (view.step === 'people' && st.split !== null) goStep(st.split ? 'court' : 'table'); else { if (st.tables.length && st.tables.every(isStale)) view.setup = true; goStep('table'); } },   // 分け方を変えたあとは、作る画面へ
+  next: () => { const p = pageList(), to = p[p.indexOf(view.step) + 1]; if (to === 'table' && st.tables.length && st.tables.every(isStale)) view.setup = true; goStep(to); },   // 分け方を変えたあとは、作る画面へ
+  prev: () => { const p = pageList(); goStep(p[Math.max(0, p.indexOf(view.step) - 1)]); },
   // 参加する人
   split: v => change('分け方', () => { st.split = v === 'yes'; }),
   faces: v => change('使う面の数', () => { st.faces = Number(v); }),
-  mark: v => { ui.mark = v; render(); },
-  tog: (v, n) => change('出欠', () => { if (ui.mark === 'late') { const late = isLate(n); setHere(n); if (!late) { st.late.push(n); keepTemps(st); } } else if (isOff(n)) setHere(n); else setOff(n); }),
+  tog: (v, n) => change('欠席', () => { if (isOff(n)) setHere(n); else setOff(n); }),
+  toglate: (v, n) => change('遅刻', () => { const late = isLate(n); setHere(n); if (!late) { st.late.push(n); keepTemps(st); } }),
   gg: v => { ui.guestG = v; render(); },
   addguest: () => addGuest(), addcoming: () => addGuest(ui.sheet.id),
   delguests: () => change('ゲストを消す', () => {
@@ -1361,7 +1400,7 @@ const ACT = {
   court: (v, n, el) => { const id = el.dataset.id; if (ui.sel.length) change('コートへ入れる', () => moveTo(ui.sel, id)); else { ui.sheet = { t: 'court', id, name: own(st.labels, id) || '' }; render(); } },
   moveto: (v, n, el) => change('コートへ入れる', () => moveTo(ui.sel, el.dataset.id)),
   out: () => change('コートから外す', () => moveTo(ui.sel, null)),
-  seloff: () => change('休みにする', () => ui.sel.slice().forEach(setOff)),
+  seloff: () => change('欠席にする', () => ui.sel.slice().forEach(setOff)),
   swap: () => change('入れ替え', swapSel),
   pair: () => change('ペアにする', () => { const [x, y] = ui.sel; if (st.place[x] !== st.place[y]) moveTo([x, y], st.place[x]); makePair(x, y); ui.sel = []; cleanPairs(); }),
   unpair: () => change('ペアを解く', () => {
@@ -1497,7 +1536,7 @@ function load() {
   const s = read(DAY_KEY), v = read(VIEW_KEY);
   try { st = s && s.v === 1 ? sanitize(s) : fresh(todayStr()); } catch (e) { st = fresh(todayStr()); }
   view = freshView();
-  if (v && typeof v === 'object') { if (['people', 'court', 'table'].includes(v.step)) view.step = v.step; if (typeof v.tab === 'string') view.tab = v.tab; view.setup = v.setup === true; }
+  if (v && typeof v === 'object') { if (['people', 'late', 'split', 'court', 'table'].includes(v.step)) view.step = v.step; if (typeof v.tab === 'string') view.tab = v.tab; view.setup = v.setup === true; }
 }
 load(); checkDay(); render();
 document.addEventListener('visibilitychange', () => { if (!document.hidden && !busy) { checkDay(); render(); } });
