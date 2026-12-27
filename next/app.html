@@ -193,6 +193,7 @@ details > * + * { margin-top: 10px; }
 .sheet .bar { position: sticky; bottom: 0; background: var(--surface); border-top: 1px solid var(--line); padding-top: 10px; padding-bottom: calc(12px + env(safe-area-inset-bottom, 0px)); display: grid; gap: 8px; }
 .opt { appearance: none; text-align: left; border: 1.5px solid var(--line); border-radius: 12px; background: var(--bg); padding: 12px 14px; display: grid; gap: 2px; min-height: 60px; }
 .opt b { font-size: 16px; } .opt small { font-size: 12px; color: var(--muted); }
+.opt[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); } .opt[aria-pressed="true"] small { color: var(--fg); }
 .row { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; align-items: center; }
 .row .btn { flex: 1; }
 .list { display: grid; gap: 4px; background: var(--bg); border-radius: 10px; padding: 10px 12px; font-size: 14px; }
@@ -212,7 +213,7 @@ details > * + * { margin-top: 10px; }
 @keyframes spin { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 4s; } }
 .toast { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(var(--dock-h, 90px) + 12px); z-index: 60; background: var(--fg); color: var(--bg); font-weight: 700; font-size: 13px; padding: 10px 16px; border-radius: 14px; width: max-content; max-width: calc(100% - 32px); text-align: center; }
-@media print { .head, .dock, .tabs, .two, .note, .ok, .say, .foot, .from, .hint, details { display: none !important; } .round { break-inside: avoid; box-shadow: none; border: 1px solid #999; } .round.done > * { opacity: 1; } }
+@media print { #kinds, #sheet, #ghost, #toast, #busy, .head, .dock, .tabs, .two, .note, .ok, .say, .foot, .from, .hint, details { display: none !important; } .round { break-inside: avoid; box-shadow: none; border: 1px solid #999; } .round.done > * { opacity: 1; } }
 </style>
 </head>
 <body>
@@ -227,7 +228,7 @@ details > * + * { margin-top: 10px; }
 <div class="busy" id="busy" role="alert" hidden><div><div class="spin"></div><b id="busytext"></b><button class="act" type="button" id="busystop">やめる</button></div></div>
 <div class="toast" id="toast" role="status" hidden></div>
 
-<script src="engine.js?v=cffe721a10"></script>
+<script src="engine.js?v=ae4b3f273d"></script>
 <script>
 'use strict';
 // 固定名簿（原本は バドミントン系/members.txt。バドミントン系/update_members.py が ROSTER・KANA・GENDER を自動更新する）
@@ -329,10 +330,12 @@ const ui = { sel: [], sheet: null, guestName: '', guestG: 'M', notice: null, sav
 
 // split：コートを分けるか（null＝まだ決めていない）／late：遅れて来る人／place：人→コート／pairs・temp：ペア・仮のペア
 // way・ways：回し方（全体・コートごと）／faces：分けない日に使う面の数／wishes：休み指定 [{r:節, n:名前}]
+// kinds：対戦の組み方（''＝全員まぜる・'sex'＝男子・女子・ミックス・'level'＝上位・下位）／upper：上位の人（ほかの人は下位。次の練習にも残す）
+//   だれが上位・下位かは、分ける画面のほかには出さない（対戦表・画像・読み上げに出さない。2026-12-28 ユーザー依頼）
 // tables：作った対戦表 [{ id, now:いまの節（0＝まだ始めていない）, table:engine.js の表 }]
 function fresh(date) {
   return { v: 1, date, split: null, off: [], late: [], guests: [], layout: 'single', lastVariant: {}, place: {}, pairs: [], temp: [], labels: {},
-    way: 'random', ways: {}, faces: 4, rounds: 10, restOrder: 'desc', kinds: false, wishes: [], tables: [] };
+    way: 'random', ways: {}, faces: 4, rounds: 10, restOrder: 'desc', kinds: '', upper: [], wishes: [], tables: [] };
 }
 const layoutOf = id => LAYOUTS.find(l => l.id === id) || LAYOUTS[0];
 const freshView = () => ({ step: 'people', tab: null, setup: false });
@@ -367,7 +370,8 @@ function sanitize(s) {
   f.faces = isInt(s.faces, 1, 4) ? s.faces : 4;
   f.rounds = E.ROUND_OPTIONS.includes(s.rounds) ? s.rounds : 10;
   f.restOrder = s.restOrder === 'asc' ? 'asc' : 'desc';
-  f.kinds = s.kinds === true;
+  f.kinds = s.kinds === true ? 'sex' : ['sex', 'level'].includes(s.kinds) ? s.kinds : '';   // true は 2026-12-28 より前の「種目別コート：する」
+  f.upper = uniq(s.upper);
   list(s.wishes).slice(0, 60).forEach(w => { if (w) f.wishes.push({ r: isInt(w.r, 1, 30) ? w.r : 0, n: all.has(w.n) ? w.n : '' }); });
   const ids = new Set();
   list(s.tables).forEach(t => {
@@ -400,6 +404,8 @@ const infoOf = n => people().find(p => p.n === n) || { n, g: 'M' };
 const cls = n => { const p = infoOf(n); return p.guest ? 'g' : p.g === 'M' ? 'm' : 'f'; };
 const isOff = n => st.off.includes(n);
 const isLate = n => st.late.includes(n);
+const isUpper = n => st.upper.includes(n);
+const setUpper = (n, on) => { if (isUpper(n) !== on) st.upper = on ? st.upper.concat(n) : st.upper.filter(x => x !== n); };
 const present = () => people().filter(p => !isOff(p.n));
 const groups = () => layoutOf(st.layout).groups;
 const membersIn = id => present().filter(p => own(st.place, p.n) === id).map(p => p.n);
@@ -555,6 +561,11 @@ function plan() {
       g.members = mem.filter(n => !isLate(n)); g.count = g.members.length;
       if (g.count < 4) g.problems.push(name + '最初から入る人が' + g.count + '人です（4人から作れます）');
       if (g.count > E.MAX_PEOPLE) g.problems.push(name + g.count + '人います（1つの表は' + E.MAX_PEOPLE + '人まで）');
+      if (kindsFor(g) === 'level') {
+        const up = g.members.filter(isUpper).length;
+        if (!up) g.problems.push(name + '上位の人をタップしてください（最初から入る人に、上位の人がいません）');
+        else if (up === g.count) g.problems.push(name + '最初から入る人が、全員上位になっています。下位の人は、もう一度タップして外してください');
+      }
     } else {
       const real = pairsIn(id), temps = st.temp.filter(t => st.place[t.a] === id);
       g.pairs = real.filter(p => !isLate(p.a) && !isLate(p.b)).concat(temps);
@@ -574,21 +585,29 @@ function plan() {
     out.groups.push(g); out.problems.push(...g.problems);
   });
   if (!out.groups.length) out.problems.push(st.split ? 'コートに人を入れてから作ります。' : '参加する人を選んでから作ります。');
-  const here = new Set(out.groups.flatMap(g => g.mem));
+  const here = new Set(out.groups.flatMap(g => g.mem)), notYet = new Set(out.groups.filter(g => g.way === 'random').flatMap(g => g.late));
   st.wishes.forEach((w, i) => {
     if (!w.r || !w.n) out.problems.push('休み指定の' + (i + 1) + '行目で、節と人を選んでください（使わない行は×で消します）');
     else if (w.r > st.rounds) out.problems.push('休み指定の第' + w.r + '節は、節数（' + st.rounds + '節）を超えています');
+    else if (notYet.has(w.n)) out.problems.push('休み指定の' + w.n + 'は遅刻なので、まだ指定できません。ほかの人にするか、×で消してください');
     else if (!here.has(w.n)) out.problems.push('休み指定の' + w.n + 'は、対戦表に入る人ではありません');
   });
-  out.kinds = out.groups.some(g => g.way === 'random' && g.courts >= 3);
   return out;
 }
+// 組み方（全員まぜる／男子・女子・ミックス／上位・下位）を選べるのは、ランダムで3面以上回すコート。面は4つなので、多くても1つ
+const canKinds = g => g.way === 'random' && E.courtsFor('random', g.count, g.use) >= 3;
+const kindsFor = g => canKinds(g) ? st.kinds : '';
+const levelOf = n => isUpper(n) ? 'U' : 'L';
 const sexTable = names => Object.fromEntries(names.map(n => [n, infoOf(n).g]));
 function createArgs(g) {
   const forced = {};
   st.wishes.forEach(w => { if (g.mem.includes(w.n)) (forced[w.r] = forced[w.r] || []).push(w.n); });
   const o = { faces: g.faces.slice(), courts: g.use, mode: g.way, sex: sexTable(g.mem), totalRounds: st.rounds, restOrder: st.restOrder, forced };
-  if (g.way === 'random') { o.members = g.members; if (st.kinds && g.courts >= 3) o.kinds = true; }
+  if (g.way === 'random') {
+    o.members = g.members;
+    if (kindsFor(g) === 'sex') o.kinds = true;
+    if (kindsFor(g) === 'level') { o.kinds = 'level'; o.level = Object.fromEntries(g.members.map(n => [n, levelOf(n)])); }
+  }
   else { o.pairs = g.pairs.map(p => [p.a, p.b]); o.info = { late: g.late.slice(), wait: g.wait.slice(), orig: g.later.map(p => [p.a, p.b]) }; }
   return o;
 }
@@ -672,9 +691,11 @@ function withNewPairs(table, arrive) {
   });
   return E.validTable(t) ? t : table;
 }
+// 来た人を上位・下位のどちらに入れるか。窓で選んだ分（s.lv）は、決めるまで st に入れない（参加を取り消した人の分が残らないように）
+const comeLevel = (s, n) => own(s.lv, n) || levelOf(n);
 function changeArgs(t, s) {
   const p = pendingOf(t);
-  return [withNewPairs(t.table, p.arrive), { through: s.through, leave: p.leave.concat(p.lateGone), arrive: p.arrive.map(n => ({ name: n, sex: infoOf(n).g })), courts: s.courts, repair: !!s.repair, seed: s.seed }];
+  return [withNewPairs(t.table, p.arrive), { through: s.through, leave: p.leave.concat(p.lateGone), arrive: p.arrive.map(n => Object.assign({ name: n, sex: infoOf(n).g }, t.table.kinds === 'level' ? { level: comeLevel(s, n) } : null)), courts: s.courts, repair: !!s.repair, seed: s.seed }];
 }
 // 表を直したあとのペアを、コート割の画面にも戻す（次に作り直すときに、同じペアから始められるように）
 function pairsFromTable(id, table) {
@@ -690,13 +711,14 @@ function pairsFromTable(id, table) {
 function draft(fn) { fn(); render(); }
 const CHANGE_NAME = { people: '遅刻・早退', faces: 'コートの面数', pairs: 'ペアの組み替え' };
 function applyChange() {
-  const s = ui.sheet, args = changeArgs(tableOf(s.id), s), from = s.through + 1;
+  const s = ui.sheet, args = changeArgs(tableOf(s.id), s), chosen = JSON.stringify(st), from = s.through + 1;
   return withBusy(async say => {
     say('第' + from + '節からの対戦表を作っています…');
-    const table = await compute('changeTable', args), chosen = JSON.stringify(st);
+    const table = await compute('changeTable', args);
     st = JSON.parse(s.base);
     change(CHANGE_NAME[s.kind], () => {
       st = JSON.parse(chosen);
+      args[1].arrive.forEach(a => { if (a.level) setUpper(a.name, a.level === 'U'); });
       const t = tableOf(s.id);
       t.table = table; if (!t.now || t.now > from) t.now = s.through;   // 選んだ節の前までが終わっている・試合中
       if (table.info) pairsFromTable(t.id, table);
@@ -812,11 +834,53 @@ function viewCourt() {
 
 // ══════ 画面：対戦表（作る前） ══════
 function wishRows() {
-  const here = present().map(p => p.n);
+  const here = present().map(p => p.n).filter(n => !isLate(n) || st.split && st.place[n] && wayOf(st.place[n]) === 'pairs');   // ランダムの表は、遅刻の人をまだ指定できない
   return st.wishes.map((w, i) => h('div', { class: 'wish' },
     h('select', { 'data-change': 'wishr', 'data-i': i, 'aria-label': '休む節' }, h('option', { value: '0', selected: !w.r }, '節を選ぶ'), Array.from({ length: Math.max(st.rounds, w.r) }, (_, k) => h('option', { value: k + 1, selected: w.r === k + 1 }, '第' + (k + 1) + '節'))),
-    h('select', { 'data-change': 'wishn', 'data-i': i, 'aria-label': '休む人' }, h('option', { value: '', selected: !w.n }, '人を選ぶ'), here.concat(w.n && !here.includes(w.n) ? [w.n] : []).map(n => h('option', { value: n, selected: w.n === n }, n + (here.includes(n) ? '' : '（欠席）')))),
+    h('select', { 'data-change': 'wishn', 'data-i': i, 'aria-label': '休む人' }, h('option', { value: '', selected: !w.n }, '人を選ぶ'), here.concat(w.n && !here.includes(w.n) ? [w.n] : []).map(n => h('option', { value: n, selected: w.n === n }, n + (here.includes(n) ? '' : isLate(n) ? '（遅刻）' : '（欠席）')))),
     B('act x', 'delwish', '×', { 'data-i': i, 'aria-label': (i + 1) + '行目を消す' })));
+}
+// 対戦の組み方。面の文字は、そのコートで出る文字（3面コートなら A・B・C）
+function kindsCard(g) {
+  const f = shownFaces(g.id), four = g.courts === 4, opt = (v, title, text) => h('button', { class: 'opt', type: 'button', 'data-act': 'kinds', 'data-v': v, 'aria-pressed': st.kinds === v }, h('b', null, title), h('small', null, text));
+  return h('div', { class: 'card', id: 'kinds' }, h('h3', null, '対戦の組み方' + (g.id === ALL ? '' : '（' + labelOf(g.id) + '）')),
+    opt('', '全員まぜる', 'どのコートも、全員からランダムに組みます。'),
+    opt('sex', '男子・女子・ミックス', f[0] + 'は男子、' + f[1] + 'は女子、' + f[2] + (four ? 'はミックス、' + f[3] + 'は残った人です。' : 'は残った人（なるべくミックス）です。')),
+    opt('level', '上位・下位', f[0] + 'は上位どうし、' + f[1] + 'は下位どうし、' + f[2] + (four ? 'は上位＋下位のペア、' + f[3] + 'は残った人です。' : 'は残った人（なるべく上位＋下位のペア）です。')),
+    st.kinds === 'level' ? levelPick(g) : null);
+}
+// 上位の人を選ぶ所と、どのコートがどんな組み合わせになるかの見込み
+const LEVEL_FORM = ['下位だけ', '上位1人と下位3人', '上位＋下位のペア', '上位3人と下位1人', '上位だけ'];
+function levelPick(g) {
+  const chip = n => h('button', { class: 'chip ' + (isUpper(n) ? 'on' : cls(n)) + (isLate(n) ? ' late' : ''), type: 'button', 'data-act': 'upper', 'data-n': n, 'aria-pressed': isUpper(n) }, n, isUpper(n) ? h('em', null, '上位') : null, isLate(n) ? h('em', null, '遅刻') : null);
+  const up = g.members.filter(isUpper).length, low = g.count - up;
+  return [h('p', { class: 'q' }, '上位の人をタップしてください'),
+    h('p', { class: 'lead' }, 'タップしなかった人は下位です。だれが上位・下位かは、対戦表にも画像にも出ません。次の練習のときも、この端末に残っています。'),
+    h('div', { class: 'chips', id: 'levels' }, g.mem.map(chip)),
+    h('p', { id: 'levelcount' }, h('b', null, '上位 ' + up + '人・下位 ' + low + '人'), g.late.length ? '（遅刻の' + g.late.length + '人は別）' : ''),
+    up && low ? levelGuide(g, up, low) : null];
+}
+function levelGuide(g, up, low) {
+  // 休む人は節ごとに違う。休み指定の人は必ず休み、残りの枠はくじ引きで休むとして、1割以上の節で出る形を全部出す
+  const rest = g.count - g.courts * 4, faces = shownFaces(g.id), odds = Array.from({ length: g.courts }, () => [0, 0, 0, 0, 0]);
+  const broken = [];   // C（3つ目の面）が、上位＋下位のペアに決してならない節
+  const choose = (n, k) => { let v = 1; for (let i = 0; i < k; i++) v *= (n - i) / (i + 1); return v; };
+  for (let r = 1; r <= st.rounds; r++) {
+    let off = [...new Set(st.wishes.filter(w => w.r === r && g.members.includes(w.n)).map(w => w.n))];
+    if (off.length > rest) off = [];   // 多すぎる休み指定は、作るときに断る
+    const u0 = off.filter(isUpper).length, u = up - u0, l = low - (off.length - u0), more = rest - off.length;
+    let mix = false;
+    for (let k = Math.max(0, more - l); k <= Math.min(more, u); k++) E.courtTemplates(u - k, l - more + k, g.courts).forEach((t, i) => { odds[i][t.m] += choose(u, k) * choose(l, more - k) / choose(u + l, more) / st.rounds; if (i === 2 && t.m === 2) mix = true; });
+    if (!mix) broken.push(r);
+  }
+  const forms = odds.map(o => new Set([4, 3, 2, 1, 0].filter(m => o[m] >= 0.1 - 1e-9).sort((x, y) => o[y] - o[x])));   // 多い順
+  const notes = [[up, '上位', '下位', 0], [low, '下位', '上位', 1]].filter(([n]) => n <= 4).map(([n, me, other, i]) => me + 'が' + n + '人だけなので、' + me + 'の人が出るのは、いつも' + faces[i] + 'です。' +
+    (n < 4 || rest ? '4人に足りない節は、' + other + 'の人が入ります。' : ''));
+  if (forms[2].size > 1 || !forms[2].has(2)) notes.push('この人数だと、' + faces[2] + 'が上位＋下位のペアにならない節があります。' + (up === low ? '' : (up < low ? '上位' : '下位') + 'がもう少し多いと、できやすくなります。'));
+  else if (broken.length) notes.push('休み指定のため、第' + broken.join('・') + '節は、' + faces[2] + 'が上位＋下位のペアになりません。');
+  return [h('div', { class: 'list', id: 'levelguide' }, forms.map((f, i) => h('p', null, h('b', null, faces[i] + '　'), f.size > 2 ? '節によって変わります' : [...f].map(m => LEVEL_FORM[m]).join(' か ')))),
+    rest ? h('p', { class: 'lead' }, '休む人によって、これと違う形になる節もあります。') : null,
+    notes.length ? h('div', { class: 'note', id: 'levelnote' }, notes.map(x => h('p', null, x))) : null];
 }
 function viewSetup(p) {
   const small = (label, l) => l.length ? h('p', { class: 'lead' }, label + '：' + l.join('、')) : null, two = l => l.map(x => x.a + '・' + x.b);
@@ -824,19 +888,18 @@ function viewSetup(p) {
     p.groups.map(g => {
       const rest = g.count - g.courts * E.perCourt(g.way), u = g.way === 'random' ? '人' : '組', faces = shownFaces(g.id).slice(0, g.courts).join('・');
       return h('div', { class: 'card' }, h('h3', null, g.id === ALL ? '全員で回す' : fullLabel(g.id)),
-        h('p', null, h('b', null, g.count + (u === '人' ? '人' : 'ペア')), '・' + (g.way === 'random' ? 'ランダム' : 'ペア固定'), g.courts ? '・' + g.courts + '面' + (faces ? '（' + faces + '）' : '') : '', g.courts ? (rest ? '・毎節 ' + rest + u + '休み' : '・休みなし') : ''),
+        h('p', null, h('b', null, g.count + (u === '人' ? '人' : 'ペア')), '・' + (g.way === 'random' ? 'ランダム' : 'ペア固定'), g.courts ? '・' + g.courts + '面' + (faces ? '（' + faces + '）' : '') : '', g.courts ? ['・', h('span', { class: 'nb' }, rest ? '毎節 ' + rest + u + '休み' : '休みなし')] : null),
         g.courts && g.courts < g.use ? h('p', { class: 'lead' }, g.use + '面には足りないので、' + g.courts + '面で回します。') : null,
         g.way === 'random' ? small('遅刻（まだ入れません）', g.late) : [small('遅刻の人が来たら入るペア', two(g.later)), small('仮のペア（相方が来るまで）', two(g.temps)), small('相方が来るまで試合に出ない人', g.wait), small('遅刻（来てからペアを決めます）', g.lateSolo)],
         g.solo === 'pair' ? B('act', 'pairrest', '残りをペアにする') : g.solo ? B('act', 'step', 'コート割で直す', { 'data-v': 'court' }) : null);
     }),
     p.pool.length ? h('p', { class: 'note' }, 'コートに入っていない人がいます（対戦表には入りません）：' + p.pool.join('、')) : null,
     p.problems.length ? h('div', { class: 'note', id: 'problems' }, p.problems.map(x => h('p', null, x))) : null,
+    p.groups.filter(canKinds).map(kindsCard),
     h('div', { class: 'card' },
       h('div', { class: 'field' }, h('span', null, '節数'), seg('rounds', E.ROUND_OPTIONS, st.rounds, '節数')),
-      h('details', { open: ui.more || st.wishes.length || st.kinds || st.restOrder === 'asc' }, h('summary', { 'data-act': 'more' }, 'くわしい設定（休み指定など）'),
+      h('details', { open: ui.more || st.wishes.length || st.restOrder === 'asc' }, h('summary', { 'data-act': 'more' }, 'くわしい設定（休み指定など）'),
         h('div', { class: 'field' }, h('span', null, '休みの順番'), seg('order', [['desc', '最後の番号から'], ['asc', '1番から']], st.restOrder, '休みの順番')),
-        p.kinds ? h('div', { class: 'field' }, h('span', null, '種目別コート'), seg('kinds', [['off', 'しない'], ['on', 'する']], st.kinds ? 'on' : 'off', '種目別コート')) : null,
-        p.kinds && st.kinds ? h('p', { class: 'lead' }, '3面以上で回す表は、1つ目の面が男子、2つ目が女子、残りがミックスになります。男女の人数によって崩れる節もあります。') : null,
         h('p', { style: 'font-weight:700' }, '休み指定'), h('p', { class: 'lead' }, '用事がある人を、その節だけ必ず休みにします。その人は休みが多くなることがあります。'),
         wishRows(), B('act', 'addwish', '＋ 休み指定を足す'))),
     st.tables.length ? h('div', { class: 'foot' }, B('link', 'setupoff', '今の対戦表に戻る')) : null];
@@ -851,9 +914,9 @@ function sidesOf(t, m) {
   const s = m.map(x => x.slice().sort((a, b) => a - b));
   return s[0][0] <= s[1][0] ? s : [s[1], s[0]];
 }
-// 種目別の日の、実際の種目（最後の面は人数の調整役なので、ミックスにならなかった節は緑）
+// 種目別の日の、実際の種目（最後の面は人数の調整役なので、ミックスにならなかった節は緑）。上位・下位の日は、だれがどちらか分かってしまうので何も出さない
 function kindOf(t, r, i) {
-  if (!t.kinds || r.courts < 3) return null;
+  if (t.kinds !== true || r.courts < 3) return null;
   const g = r.matches[i].map(s => s.map(p => t.sex[p])), all = g.flat(), m = all.filter(x => x === 'M').length;
   if (all.some(x => !x)) return null;
   const label = m === 4 ? '男子' : m === 0 ? '女子' : m === 2 && g.every(s => s[0] !== s[1]) ? 'ミックス' : '混成';
@@ -892,7 +955,7 @@ function roundCard(t, i) {
 function statsOf(t) {
   const s = t.table, q = E.quality(s), all = [...new Set(s.rounds.flatMap(r => r.players))].sort((a, b) => a - b), forced = Object.keys(s.forced).length;
   const say = s.mode === 'random' ? [
-    q.early ? '全員と組む前に、同じ人と2回組むところが ' + q.early + 'か所あります（人数と節数の都合で避けきれない分）。' : '全員と1回ずつ組むまで、同じ人とは組みません。',
+    q.early ? '全員と組む前に、同じ人と2回組むところが ' + q.early + 'か所あります（人数と節数' + (s.kinds ? '、対戦の組み方' : '') + 'の都合で避けきれない分）。' : '全員と1回ずつ組むまで、同じ人とは組みません。',
     q.lap ? '第' + q.lap + '節で、全員と1回ずつ組み終わります。' : null, '同じ相手と当たるのは、多くて ' + q.oppMax + '回です。'] : [
     q.lap ? '第' + q.lap + '節で、すべてのペアと1回ずつ当たり終わります。' : null, '同じペアと当たるのは、多くて ' + q.oppMax + '回です。'];
   say.push('休みの回数の差は ' + q.restSpread + '回' + (forced ? '（* は休み指定。指定した人は多くなることがあります）' : '') + '、同じコートに出る回数の差は ' + q.courtSpread + '回までです。');
@@ -1016,6 +1079,8 @@ function sheetPeople(s) {
     h('p', { class: 'q' }, h('i', null, '2'), 'だれが変わりますか'),
     h('p', { class: 'grp' }, '遅刻して来た人をタップ'),
     outs.length ? h('div', { class: 'chips', id: 'outs' }, outs.map(x => p.arrive.includes(x.n) ? chip(x, 'coming', '参加') : chip(x, null, isLate(x.n) ? '遅刻' : null))) : h('p', { class: 'lead' }, '対戦表に入っていない人はいません。'),
+    t.table.kinds === 'level' && p.arrive.length ? h('div', { class: 'list', id: 'comelevel' }, h('p', null, h('b', null, '来た人は、上位・下位のどちらですか')),
+      p.arrive.map(n => h('div', { class: 'field' }, h('span', null, n), h('div', { class: 'seg sm', role: 'group', 'aria-label': n + 'は上位・下位のどちらか' }, segBtn('uplow', 'U', '上位', comeLevel(s, n) === 'U', { 'data-n': n }), segBtn('uplow', 'L', '下位', comeLevel(s, n) === 'L', { 'data-n': n }))))) : null,
     guestRow('addcoming'),
     h('p', { class: 'grp' }, '早退する人をタップ'),
     h('div', { class: 'chips', id: 'ins' }, ins.map(x => p.leave.includes(x.n) ? chip(x, 'leaving', isOff(x.n) ? '早退' : isLate(x.n) ? '遅刻' : '移動') : chip(x, null, wait.includes(x.n) ? '待ち' : null))),
@@ -1035,13 +1100,17 @@ function preview(t, s) {
   const p = pendingOf(t), s0 = t.table, no = text => ({ text: [text], ok: false });
   if (s.kind === 'people' && !p.size) return no('遅刻で来た人か、早退する人をタップしてください。');
   if (s.kind === 'faces' && !p.size && s.courts === s0.usable) return no('いまは' + s0.usable + '面です。変えたい数を押してください。');
+  // 上位・下位を選べるのは「遅刻・早退」の窓だけ。選ばないまま入れたり、ほかの窓に上位・下位を出したりしない
+  if (s.kind !== 'people' && s0.kinds === 'level' && p.arrive.length) return no('先に「遅刻・早退」で、' + p.arrive.join('、') + 'を対戦表に入れてください。');
   const who = p.size ? pendingText(p, t) : null;
-  if (s.through == null) return { text: [who, '何節から変えるか、番号を押してください。'].filter(Boolean), ok: false };
+  // 来た人をどちらに入れるかは、上の欄が隠れていても気づけるように、いつも見える所にも出す
+  const level = s0.kinds === 'level' && p.arrive.length ? p.arrive.map(n => n + 'は' + (comeLevel(s, n) === 'U' ? '上位' : '下位')).join('、') + 'に入ります。' : null;
+  if (s.through == null) return { text: [who, level, '何節から変えるか、番号を押してください。'].filter(Boolean), ok: false };
   if (s0.mode === 'random') {
     const n = s0.players.length - p.leave.length + p.arrive.length, c = E.courtsFor('random', n, s.courts), rest = n - c * 4;
     if (n < 4) return no('4人から作れます（変えたあと ' + n + '人）。');
     if (n > E.MAX_PEOPLE) return no('1つの表は' + E.MAX_PEOPLE + '人までです（変えたあと ' + n + '人）。');
-    return { text: [who, '変えたあと：' + n + '人・' + c + '面・' + (rest ? '毎節 ' + rest + '人休み' : '休みなし')].filter(Boolean), ok: true };
+    return { text: [who, level, '変えたあと：' + n + '人・' + c + '面・' + (rest ? '毎節 ' + rest + '人休み' : '休みなし')].filter(Boolean), ok: true };
   }
   let next;
   try { next = E.changeTable(...changeArgs(t, s)); } catch (e) { return no(e.message); }
@@ -1072,6 +1141,7 @@ function renderSheet() {
   const w = $('sheet'), s = ui.sheet, old = w.querySelector('.sheet'), top = old && shownSheet === s ? old.scrollTop : 0;
   shownSheet = s; w.hidden = !s;
   document.body.style.overflow = s ? 'hidden' : '';
+  document.querySelectorAll('.head, #view, .dock').forEach(el => { el.inert = !!s; });   // 窓の中で選んでいる途中に、後ろの操作で保存されないように
   if (!s) { w.replaceChildren(); return; }
   w.replaceChildren(h('div', { class: 'sheet', role: 'dialog', 'aria-modal': 'true' }, h('div', { class: 'gut' }, SHEETS[s.t](s)), BARS[s.t] ? h('div', { class: 'gut bar' }, BARS[s.t](s)) : null));
   w.querySelector('.sheet').scrollTop = top;
@@ -1338,7 +1408,7 @@ function openChange(kind) {
   closeSheet();
   let from = t.now && t.now < max ? Math.max(t.now + 1, min) : null;   // 試合中の節の、次の節から
   if (kind === 'pairs') { const lap = E.lapEnds(x).find(r => r >= Math.max(min - 1, t.now, 1) && r < max); if (lap) from = lap + 1; }
-  ui.sheet = { t: kind, kind, id: t.id, through: from && from - 1, courts: x.usable, repair: kind === 'pairs', seed: Math.floor(Math.random() * 1e9), was: {}, base: JSON.stringify(st), lateFirst: st.late.slice(), offFirst: st.off.slice() };
+  ui.sheet = { t: kind, kind, id: t.id, through: from && from - 1, courts: x.usable, repair: kind === 'pairs', seed: Math.floor(Math.random() * 1e9), was: {}, lv: {}, base: JSON.stringify(st), lateFirst: st.late.slice(), offFirst: st.off.slice() };
   render();
 }
 // 遅刻・早退：もう一度押すと、押す前（遅刻・休み）に戻る
@@ -1359,7 +1429,7 @@ function togglePerson(n) {
 function startNewDay(kind) {
   change('新しい日を始める', () => {
     const old = st, now = todayStr();
-    if (kind === 'all') { st = fresh(now); ['way', 'rounds', 'restOrder', 'faces', 'lastVariant'].forEach(k => { st[k] = old[k]; }); }
+    if (kind === 'all') { st = fresh(now); ['way', 'rounds', 'restOrder', 'faces', 'lastVariant'].forEach(k => { st[k] = old[k]; }); st.upper = old.upper.filter(n => ROSTER.includes(n)); }
     else { st.date = now; st.late = []; st.wishes = []; st.tables = []; if (kind === 'court') { st.place = {}; st.pairs = []; } keepTemps(st); }
     ui.sheet = null; ui.notice = null; view = freshView(); saveView();
   });
@@ -1368,7 +1438,8 @@ function startNewDay(kind) {
 const sheetSet = o => { Object.assign(ui.sheet, o); renderSheet(); };
 const ACT = {
   undo, close: (v, n, el) => {
-    if (el && el.id === 'sheet' && ui.sheet.base && ui.sheet.base !== JSON.stringify(st)) { toast('選んだ人があります。やめるときは「やめる」を押します'); return; }   // 窓の外に触れただけで消さない
+    const s = ui.sheet, picked = () => s.base !== JSON.stringify(st) || s.kind === 'people' && pendingOf(tableOf(s.id)).arrive.some(x => comeLevel(s, x) !== levelOf(x));
+    if (el && el.id === 'sheet' && s.base && picked()) { toast('選んだ人があります。やめるときは「やめる」を押します'); return; }   // 窓の外に触れただけで消さない
     closeSheet(); render();
   },
   step: v => goStep(v),
@@ -1383,7 +1454,7 @@ const ACT = {
   addguest: () => addGuest(), addcoming: () => addGuest(ui.sheet.id),
   delguests: () => change('ゲストを消す', () => {
     const del = st.guests.map(g => g.name).filter(isOff), keep = n => !del.includes(n);
-    st.guests = st.guests.filter(g => keep(g.name)); st.off = st.off.filter(keep); st.wishes = st.wishes.filter(w => keep(w.n)); st.pairs = st.pairs.filter(p => keep(p.a) && keep(p.b));
+    st.guests = st.guests.filter(g => keep(g.name)); st.off = st.off.filter(keep); st.wishes = st.wishes.filter(w => keep(w.n)); st.pairs = st.pairs.filter(p => keep(p.a) && keep(p.b)); st.upper = st.upper.filter(keep);
     del.forEach(n => { delete st.place[n]; });
   }),
   allon: () => change('全員参加に戻す', () => { st.off = []; keepTemps(st); }),
@@ -1414,7 +1485,8 @@ const ACT = {
   // 対戦表を作る
   rounds: v => change('節数', () => { st.rounds = Number(v); }),
   order: v => change('休みの順番', () => { st.restOrder = v; }),
-  kinds: v => change('種目別コート', () => { st.kinds = v === 'on'; }),
+  kinds: v => change('対戦の組み方', () => { st.kinds = v; }),
+  upper: (v, n) => change('対戦の組み方', () => setUpper(n, !isUpper(n))),
   addwish: () => change('休み指定', () => { st.wishes.push({ r: 0, n: '' }); }),
   delwish: (v, n, el) => change('休み指定', () => { st.wishes.splice(Number(el.dataset.i), 1); }),
   more: (v, n, el) => { ui.more = !el.parentNode.open; },
@@ -1432,7 +1504,7 @@ const ACT = {
   forward: () => setNow(currentTable().now + 1), back: () => setNow(currentTable().now - 1),
   jump: (v, n, el) => scrollToRound(Number(el.dataset.r)),
   openpeople: () => openChange('people'), openfaces: () => openChange('faces'), openpairs: () => openChange('pairs'),
-  toggle: (v, n) => togglePerson(n),
+  toggle: (v, n) => togglePerson(n), uplow: (v, n) => { ui.sheet.lv[n] = v; renderSheet(); },
   from: (v, n, el) => sheetSet({ through: Number(el.dataset.r) - 1 }), applyc: v => sheetSet({ courts: Number(v) }),
   apply: () => applyChange(),
   tableshot: () => tableImages(st.tables.length > 1 && !(ui.notice && ui.notice.id === currentTable().id)),
@@ -1444,19 +1516,20 @@ let skipClick = false;
 document.addEventListener('click', e => {
   if (skipClick) { skipClick = false; e.preventDefault(); return; }
   const el = e.target.closest('[data-act]');
-  if (!el || el.disabled || busy || (el.id === 'sheet' && e.target !== el)) return;   // 窓の外側を押したときだけ閉じる
+  if (!el || el.disabled || busy || (el.id === 'sheet' && e.target !== el) || (ui.sheet && !el.closest('#sheet'))) return;   // 窓の外側を押したときだけ閉じる
   ACT[el.dataset.act](el.dataset.v, el.dataset.n, el);
 });
 $('busystop').addEventListener('click', stopCompute);
 document.addEventListener('input', e => { if (e.target.id === 'guestName') ui.guestName = e.target.value; else if (e.target.id === 'courtName') ui.sheet.name = e.target.value; });
 document.addEventListener('change', e => {
+  if (busy) return;
   const el = e.target, i = Number(el.dataset.i), v = el.value;
   if (el.dataset.change === 'date') { if (dateOf(v)) change('練習日', () => { st.date = v; }); else render(); }
   else if (el.dataset.change === 'wishr') change('休み指定', () => { st.wishes[i].r = Number(v); });
   else if (el.dataset.change === 'wishn') change('休み指定', () => { st.wishes[i].n = v; });
 });
 document.addEventListener('keydown', e => {
-  if (e.isComposing) return;   // 日本語の変換中の Enter
+  if (e.isComposing || busy) return;   // 日本語の変換中の Enter・計算中
   if (e.key === 'Escape' && ui.sheet && !busy) { ACT.close(); return; }
   if (e.key !== 'Enter') return;
   if (e.target.id === 'guestName') { e.preventDefault(); addGuest(ui.sheet && ui.sheet.t === 'people' ? ui.sheet.id : null); }

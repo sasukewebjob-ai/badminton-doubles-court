@@ -594,6 +594,7 @@ function buildCandidate(config, kept=[]) {
 
 // ══════ ランダム（ペアが毎節替わる） ══════
 // 種目別コート：A=男子 B=女子 C・D=ミックス。足りない分は余っている性別で埋める（index.html の courtTemplates・pairTypesFor と同じ）
+// 上位・下位で分ける日（2026-12-28。kinds:'level'）も同じ形で、男子を上位・女子を下位に読み替える：A=上位どうし B=下位どうし C=上位＋下位のペア D=残った人
 function courtTemplates(mCount, fCount, courts) {
   const wants = [{m:4,f:0},{m:0,f:4},{m:2,f:2},{m:2,f:2}].slice(0, courts);
   let availM = mCount, availF = fCount;
@@ -774,8 +775,10 @@ function earlyPairs(act, n, pair0) {
   return early;
 }
 
-// 種目別コートで組むか。3面以上で、全員の男女が分かっているときだけ（2面に減った間はふつうの組み方になり、3面に戻れば種目別に戻る）
-const kindsOn = t => t.mode === 'random' && !!t.kinds && t.courts >= 3 && t.players.every(p => ['M', 'F'].includes(own(t.sex, p)));
+// コートごとに分ける日の、その人の組。1＝男子（上位）、0＝女子（下位）、undefined＝分からない
+const sideOf = (t, p) => ({ M: 1, F: 0, U: 1, L: 0 })[own(t.kinds === 'level' ? t.level : t.sex, p)];
+// 種目別（上位・下位）で組むか。3面以上で、全員の男女（上位・下位）が分かっているときだけ（2面に減った間はふつうの組み方になり、3面に戻れば種目別に戻る）
+const kindsOn = t => t.mode === 'random' && !!t.kinds && t.courts >= 3 && t.players.every(p => sideOf(t, p) !== undefined);
 
 // 終わった節の休みの回数を数え直す。途中から来た人は「その時点でいちばん少ない人」と同じとみなす。
 // 来た節では休ませないので、その節の休みでほかの人と2回差がつくときは、1回差までそろえる（level）
@@ -798,7 +801,7 @@ function restHistory(kept, players, wished) {
   return { count, came: enter(players), level };
 }
 
-// config：{ mode:'random', players, courts, totalRounds, restOrder, forced, kinds?, sex? }。kept：終わった節（そのまま残す）
+// config：{ mode:'random', players, courts, totalRounds, restOrder, forced, kinds?, sex?, level? }。kept：終わった節（そのまま残す）
 function buildRandom(config, kept = [], effort = 1) {
   checkConfig(config);
   if (kept.length >= config.totalRounds) throw Error('作り直す節がありません。');
@@ -806,7 +809,7 @@ function buildRandom(config, kept = [], effort = 1) {
   const players = config.players.slice().sort((a, b) => a - b), n = players.length, courts = config.courts;
   const at = new Map(players.map((p, i) => [p, i])), R = config.totalRounds - kept.length, restSize = n - courts * 4;
   const kinds = kindsOn(config);
-  const sex = kinds ? players.map(p => config.sex[p] === 'M' ? 1 : 0) : null;
+  const sex = kinds ? players.map(p => sideOf(config, p)) : null;   // 上位・下位の日は 1＝上位・0＝下位
 
   // 終わった節の回数を数え直す
   const pair0 = new Uint8Array(n * n), opp0 = new Uint8Array(n * n), court0 = new Int16Array(n * courts), mix0 = new Int16Array(n);
@@ -819,7 +822,7 @@ function buildRandom(config, kept = [], effort = 1) {
     round.matches.forEach(([s, t], c) => {
       bump(pair0, s[0], s[1]); bump(pair0, t[0], t[1]);
       s.forEach(a => t.forEach(b => bump(opp0, a, b)));
-      const four = s.concat(t), m = kinds ? four.filter(p => own(config.sex, p) === 'M').length : 0;
+      const four = s.concat(t), m = kinds ? four.filter(p => sideOf(config, p) === 1).length : 0;
       four.forEach(p => { const i = at.get(p); if (i === undefined) return; if (c < courts) court0[i * courts + c]++; mix0[i] += m > 0 && m < 4 ? 1 : -1; });
     });
   });
@@ -1003,7 +1006,7 @@ function finish(input, kept, effort = 1, fresh = false) {
     const ids = [...new Set(who.map(nm => numberOf(base, nm)).filter(p => p !== undefined))];
     if (ids.length) forced[rn] = fresh || Number(rn) <= kept.length ? ids : ids.slice(0, size);   // 最初に作るとき（fresh）は、枠に入りきらなければ断る（checkForced）。来た・帰るで入りきらなくなった分は unmetRest で知らせる
   }
-  const config = { mode: base.mode, players: base.players, courts: base.courts, totalRounds: base.totalRounds, restOrder: base.restOrder, forced, sex: base.sex, kinds: base.kinds };
+  const config = { mode: base.mode, players: base.players, courts: base.courts, totalRounds: base.totalRounds, restOrder: base.restOrder, forced, sex: base.sex, kinds: base.kinds, level: base.level };
   const seen = kept.length ? new Set(kept[kept.length - 1].players.flatMap(p => peopleIn(base, p))) : null;
   const rounds = base.mode === 'random' ? buildRandom(config, kept, effort) :
     buildPairs(config, kept, base.names, seen ? base.players.filter(p => peopleIn(base, p).some(nm => !seen.has(nm))) : []);
@@ -1012,8 +1015,9 @@ function finish(input, kept, effort = 1, fresh = false) {
   return table;
 }
 
-// o：{ faces:['C','D'], courts?, mode, members:[名前] または pairs:[[名前,名前]], sex:{名前:'M'|'F'}, totalRounds, restOrder?, forced?:{節:[名前]}, kinds?, info?, seed? }
+// o：{ faces:['C','D'], courts?, mode, members:[名前] または pairs:[[名前,名前]], sex:{名前:'M'|'F'}, totalRounds, restOrder?, forced?:{節:[名前]}, kinds?, level?, info?, seed? }
 // courts：faces のうち、はじめに使う面の数（あとから changeTable で faces の数まで増やせる）。省略すると全部
+// kinds（ランダムだけ）：true＝男子・女子・ミックスに分ける、'level'＝上位・下位に分ける（level:{名前:'U'＝上位|'L'＝下位} も渡す）
 // ランダムの番号はくじ引き（じゃんけんの代わり）、ペア固定の番号は渡された順
 // info（ペア固定だけ）：{ late:[遅れて来る人], wait:[相方を待っている人], orig:[[名前,名前]＝相方が遅れて来る元のペア] }
 function createTable(o) {
@@ -1036,7 +1040,12 @@ function createTable(o) {
     const sexOf = nm => ['M', 'F'].includes(own(o.sex, nm)) ? o.sex[nm] : null;
     if (o.mode === 'random') {
       base.sex = {}; units.forEach((nm, i) => { if (sexOf(nm)) base.sex[i + 1] = sexOf(nm); });
-      if (o.kinds) base.kinds = true;
+      if (o.kinds && o.kinds !== true && o.kinds !== 'level') throw Error('コートごとの分け方が正しくありません。');
+      if (o.kinds) base.kinds = o.kinds;
+      if (o.kinds === 'level') {
+        base.level = {}; units.forEach((nm, i) => { base.level[i + 1] = own(o.level, nm); });
+        if (!validLevel(base.level, base.names)) throw Error('上位・下位で分けるには、全員をどちらかに入れます。');
+      }
       if (o.kinds && base.courts >= 3 && !kindsOn(base)) throw Error('種目別コートにするには、全員の男女が必要です。');
     } else {
       const { late = [], wait = [], orig = [] } = o.info || {};
@@ -1066,7 +1075,7 @@ function placeWishes(units, forced, size) {
 }
 
 // 来た・帰る・面の数の変更。through 節までは変えず、その次の節から組み直す（前に組み直したときに終わっていた節より前へは戻せない）。
-// { through, leave:[名前], arrive:[{name, sex}], courts?, repair?, seed? }
+// { through, leave:[名前], arrive:[{name, sex, level?}], courts?, repair?, seed? }
 //   courts：これから使える面の数。次の変更でも覚えている（人数が足りなければ、その中で回せる面の数にする）
 //   ランダム：前にいた人が戻ったら同じ番号
 //   ペア固定：待っている人・元の相方・男女は table.info が覚えている。同じ2人のペアに戻ったら同じ番号。repair はペアの組み替え
@@ -1078,6 +1087,7 @@ function changeTable(table, o) {
     if (o.courts !== undefined && !isInt(o.courts, 1, table.faces.length)) throw Error('面の数が正しくありません。');
     const leave = o.leave || [], arrive = o.arrive || [], coming = arrive.map(a => a.name);
     if (!coming.every(okName) || arrive.some(a => a.sex !== undefined && !['M', 'F'].includes(a.sex))) throw Error('来た人の名前・男女が正しくありません。');
+    if (table.kinds === 'level' && arrive.some(a => a.level !== 'U' && a.level !== 'L')) throw Error('来た人を、上位・下位のどちらかに入れてください。');
     if (new Set(leave.concat(coming)).size !== leave.length + coming.length) throw Error('同じ人が2回入っています。');
     const wait = table.info ? table.info.wait : [], late = table.info ? table.info.late : [], here = activeNames(table).concat(wait);
     leave.forEach(nm => { if (!here.concat(late).includes(nm)) throw Error(`${nm}は、この表にいません。`); });
@@ -1099,15 +1109,16 @@ function newNumbers(names, count) {
   return out;
 }
 function changePeople(table, leave, arrive) {
-  const names = { ...table.names }, sex = { ...table.sex };
+  const names = { ...table.names }, sex = { ...table.sex }, level = table.kinds === 'level' ? { ...table.level } : null;
   let players = table.players.filter(p => !leave.includes(names[p]));
-  arrive.forEach(({ name, sex: g }) => {
+  arrive.forEach(({ name, sex: g, level: v }) => {
     let p = Number(Object.keys(names).find(k => names[k] === name));
     if (!p) { p = newNumbers(names, 1)[0]; names[p] = name; }
     if (g) sex[p] = g;
+    if (level) level[p] = v;
     players = players.concat(p);
   });
-  return { ...table, names, sex, players: players.sort((a, b) => a - b) };
+  return { ...table, names, sex, ...(level ? { level } : {}), players: players.sort((a, b) => a - b) };
 }
 // repair：ペアを組み替えるときは、終わった節（組んだ回数・休みの回数を数える）。組み替えないなら null
 function changePairs(table, leave, arrive, repair) {
@@ -1225,8 +1236,11 @@ function quality(table) {
   return { early, lap, oppMax: Math.max(0, ...Object.values(opp)), courtSpread: Math.max(...Object.values(court).map(spread)), restSpread: spread(Object.values(rest)) };
 }
 // 届いた表（共有・保存）の形を確かめる。壊れた表・細工された表は開かない
-const TABLE_KEYS = ['v','mode','faces','usable','names','players','courts','totalRounds','restOrder','forced','rounds','completedThrough','sex','kinds','info'];
+const TABLE_KEYS = ['v','mode','faces','usable','names','players','courts','totalRounds','restOrder','forced','rounds','completedThrough','sex','kinds','level','info'];
 const ROUND_KEYS = ['round','players','courts','rest','matches'];
+// 上位・下位は、番号のある人全員（帰った人も）に付いている
+const validLevel = (level, names) => !!level && typeof level === 'object' && !Array.isArray(level) && Object.keys(level).length === Object.keys(names).length &&
+  Object.keys(names).every(p => ['U', 'L'].includes(own(level, p)));
 function validTable(t) {
   try {
     if (!t || t.v !== 1 || Object.keys(t).some(k => !TABLE_KEYS.includes(k))) return false;   // 知らない項目は、検査が漏れないよう断る
@@ -1238,7 +1252,8 @@ function validTable(t) {
     if (random && !unique(known)) return false;   // 帰った人も含めて、同じ名前は1人だけ（戻ったときに別の番号にならないように）
     if (random ? t.info !== undefined : t.sex !== undefined || t.kinds !== undefined || !validInfo(t.info, activeNames(t), known)) return false;
     if (!validForced(t.forced, t.totalRounds, everyName(t))) return false;
-    if (t.kinds !== undefined && t.kinds !== true) return false;
+    if (t.kinds !== undefined && t.kinds !== true && t.kinds !== 'level') return false;
+    if (t.kinds === 'level' ? !validLevel(t.level, t.names) : t.level !== undefined) return false;
     if (random && (!t.sex || typeof t.sex !== 'object' || Array.isArray(t.sex) || Object.entries(t.sex).some(([k, g]) => !own(t.names, k) || !['M', 'F'].includes(g)))) return false;
     if (!Array.isArray(t.rounds) || t.rounds.length !== t.totalRounds) return false;
     const isNo = p => isInt(p, 1, MAX_NO), two = (x, ok) => Array.isArray(x) && x.length === 2 && x.every(ok);
@@ -1255,7 +1270,7 @@ function validTable(t) {
   } catch (e) { return false; }
 }
 
-return { createTable, changeTable, validTable, quality, courtsFor, activeNames, numberOf, forcedRest, unmetRest, kindsOn, lapEnds, planDay, generateRestSchedule,
+return { createTable, changeTable, validTable, quality, courtsFor, activeNames, numberOf, forcedRest, unmetRest, kindsOn, courtTemplates, lapEnds, planDay, generateRestSchedule,
   FACES, ROUND_OPTIONS, MAX_NO, MAX_PEOPLE, MAX_PAIRS, perCourt };
 });
 
